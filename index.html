@@ -1,0 +1,3474 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>통계톡톡! 중1 수학 실시간 협업 통계 & 포스터 제작기</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Pretendard + Noto Sans KR + Jua 폰트 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- html2canvas & jsPDF for A4 PDF Export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Pretendard"', '"Noto Sans KR"', 'sans-serif'],
+            display: ['"Jua"', '"Pretendard"', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Pretendard', 'Noto Sans KR', sans-serif;
+      background-color: #F4F7FB;
+      color: #1E293B;
+      overflow-x: hidden;
+    }
+    .font-title {
+      font-family: 'Jua', 'Pretendard', sans-serif;
+    }
+
+    /* 커스텀 스크롤바 */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #F1F5F9; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+    /* 스프레드시트 셀 */
+    .sheet-cell { transition: background-color 0.15s, box-shadow 0.15s; }
+    .sheet-cell:focus {
+      outline: none;
+      background-color: #EFF6FF;
+      box-shadow: inset 0 0 0 2px #60A5FA;
+    }
+
+    /* 열 헤더 인라인 편집 입력창 */
+    .col-header-input {
+      background: transparent;
+      border: 1.5px dashed transparent;
+      border-radius: 8px;
+      transition: all 0.15s;
+    }
+    .col-header-input:hover {
+      border-color: #93C5FD;
+      background: rgba(255, 255, 255, 0.7);
+    }
+    .col-header-input:focus {
+      outline: none;
+      border-color: #3B82F6;
+      border-style: solid;
+      background: #FFFFFF;
+    }
+
+    /* A4 포스터 고정 규격 (794 x 1123 px = 96dpi A4) */
+    .a4-poster-sheet {
+      width: 794px;
+      min-height: 1123px;
+      transform-origin: top left;
+      box-sizing: border-box;
+    }
+
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up { animation: fadeSlideUp 0.22s ease-out forwards; }
+
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .sync-dot-active { animation: pulseSoft 1.8s infinite; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ==================== 1. 상단 헤더 & 실시간 협업/제출 바 ==================== -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-sm">
+    <!-- 최상단 협업 & 학급 & 교사 제출 바 -->
+    <div class="bg-gradient-to-r from-emerald-50 via-sky-50 to-pink-50 border-b border-slate-200/70">
+      <div class="max-w-7xl mx-auto px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+        <!-- 좌측: 상태 + 학급코드 + 활성 방 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-200 font-semibold text-slate-700 shadow-xs">
+            <span id="sync-status-dot" class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+            <span id="sync-status-text">혼자 작업 중</span>
+          </span>
+
+          <!-- 학급 코드 입력 -->
+          <div class="inline-flex items-center bg-white rounded-xl border border-slate-200 px-2 py-1 shadow-xs gap-1">
+            <span class="text-[11px] font-bold text-slate-500">학급:</span>
+            <input id="input-class-code" type="text" maxlength="10" value="1-1" placeholder="1-1"
+              class="w-12 text-xs font-bold text-sky-700 text-center focus:outline-none bg-sky-50/70 rounded px-1 py-0.5" />
+          </div>
+
+          <!-- 활성 협업 방 배지 -->
+          <div id="active-room-badge" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold">
+            <span class="text-xs">방:</span>
+            <span id="current-room-code" class="tracking-widest font-mono text-xs sm:text-sm">------</span>
+            <button id="btn-copy-code" type="button" class="px-2 py-0.5 rounded-full bg-white text-emerald-700 hover:bg-emerald-50 text-[11px] font-semibold border border-emerald-200 transition">복사</button>
+            <button id="btn-leave-room" type="button" class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 text-[11px] font-semibold border border-rose-200 transition">나가기</button>
+          </div>
+        </div>
+
+        <!-- 우측: 방 만들기 / 입장 / 선생님께 제출 / 교사용 모아보기 -->
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <button id="btn-create-room" type="button" class="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold shadow-xs transition text-xs flex items-center gap-1">
+            <span>+ 협업 방</span>
+          </button>
+
+          <div class="flex items-center bg-white rounded-xl border border-slate-300 overflow-hidden shadow-xs">
+            <input id="input-room-code" type="text" maxlength="6" placeholder="입장코드 6자리"
+              class="w-24 sm:w-28 px-2 py-1.5 text-xs font-mono uppercase tracking-wider focus:outline-none text-slate-700" />
+            <button id="btn-join-room" type="button" class="px-2.5 py-1.5 bg-sky-500 hover:bg-sky-600 text-white font-semibold transition text-xs">참여</button>
+          </div>
+
+          <button id="btn-submit-poster" type="button" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:from-violet-600 hover:to-fuchsia-600 text-white font-bold shadow-xs transition text-xs flex items-center gap-1">
+            <span>📮</span><span>선생님께 제출하기</span>
+          </button>
+
+          <button id="btn-toggle-teacher" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold shadow-xs transition text-xs flex items-center gap-1">
+            <span>👩‍🏫</span><span id="btn-teacher-label">교사용 모아보기</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 메인 네비게이션 바 (학생 작업 모드일 때 노출) -->
+    <div id="student-nav-bar" class="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-400 via-sky-400 to-violet-400 flex items-center justify-center text-white shadow-sm">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 19h16M6 16V9m4 7V5m4 11v-6m4 6V8"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="font-title text-xl sm:text-2xl text-slate-800 leading-tight">통계톡톡! <span class="text-sky-500">중1 통계실</span></h1>
+          <p class="text-[11px] text-slate-500 -mt-0.5">대푯값(평균·중앙값·최빈값) · 다중 통계자료 · 6종 A4 포스터 · 교사용 갤러리</p>
+        </div>
+      </div>
+
+      <!-- 학생 3대 핵심 탭 -->
+      <nav class="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200/80 order-3 sm:order-2 w-full sm:w-auto justify-between">
+        <button data-tab="data" class="nav-tab-btn flex-1 sm:flex-none px-3 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 bg-white text-sky-600 shadow-sm">
+          <span>📊</span><span>1. 데이터 입력</span>
+        </button>
+        <button data-tab="charts" class="nav-tab-btn flex-1 sm:flex-none px-3 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900">
+          <span>📈</span><span>2. 표 & 그래프</span>
+        </button>
+        <button data-tab="poster" class="nav-tab-btn flex-1 sm:flex-none px-3 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900">
+          <span>🎨</span><span>3. 포스터 제작실</span>
+        </button>
+      </nav>
+
+      <div class="order-2 sm:order-3 flex items-center gap-2">
+        <span id="user-id-pill" class="hidden xl:inline-block text-[11px] text-slate-400 font-mono bg-slate-50 px-2 py-1 rounded-lg border border-slate-200">ID: ...</span>
+        <button id="btn-download-pdf" type="button" class="px-3.5 py-2 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-400 hover:from-pink-600 hover:to-rose-500 text-white font-bold text-xs sm:text-sm shadow-sm transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
+          <span>A4 PDF 저장</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 2. 학생 작업 화면 ==================== -->
+  <main id="student-workspace" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-5">
+
+    <!-- ==================== TAB 1: 데이터 입력 (열 이름 변경 + 다중 열 + 대푯값) ==================== -->
+    <section id="tab-data" class="tab-section space-y-5 animate-fade-up">
+      <!-- 상단 툴바 -->
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-sm font-bold text-slate-600 mr-1">입력 방식:</span>
+          <button id="mode-raw-btn" type="button" class="px-4 py-2 rounded-2xl text-sm font-bold transition bg-sky-100 text-sky-800 border-2 border-sky-400">
+            📝 원자료 입력 (다중 열)
+          </button>
+          <button id="mode-freq-btn" type="button" class="px-4 py-2 rounded-2xl text-sm font-bold transition bg-slate-100 text-slate-600 border-2 border-transparent hover:bg-slate-200">
+            📋 도수분포표 직접 입력
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-bold text-slate-500">중1 예시 데이터:</span>
+          <button data-preset="sleep" class="preset-btn px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition">
+            😴 평일 vs 주말 수면시간
+          </button>
+          <button data-preset="smartphone" class="preset-btn px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold transition">
+            📱 스마트폰 사용시간
+          </button>
+          <button data-preset="books" class="preset-btn px-3 py-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200 text-xs font-semibold transition">
+            📚 한 달 독서 권수 (극단값)
+          </button>
+          <button id="btn-clear-data" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 text-xs font-semibold transition">
+            🗑️ 초기화
+          </button>
+        </div>
+      </div>
+
+      <!-- 본문 12컬럼 그리드 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- 좌측(8칸): 스프레드시트 / 도수분포표 직접 입력 -->
+        <div class="lg:col-span-8 space-y-4">
+          <!-- (A) 원자료 입력 패널 -->
+          <div id="raw-input-panel" class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="font-title text-lg sm:text-xl text-slate-800">원자료 스프레드시트 <span class="text-xs font-sans font-semibold text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full">열 제목 클릭해 이름 변경!</span></h2>
+                <p class="text-xs text-slate-500">Enter / Tab 키로 이동하며 입력하세요. 데이터 열을 여러 개 추가해 비교할 수도 있어요.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btn-add-data-col" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-xs transition">
+                  + 데이터 열 추가
+                </button>
+                <button id="btn-bulk-paste-toggle" type="button" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition">
+                  📋 일괄 붙여넣기
+                </button>
+                <button id="btn-add-raw-row" type="button" class="px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold transition">+ 행</button>
+                <button id="btn-del-raw-row" type="button" class="px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold transition">- 행</button>
+              </div>
+            </div>
+
+            <!-- 일괄 붙여넣기 상자 -->
+            <div id="bulk-paste-box" class="hidden bg-amber-50/80 border border-amber-200 rounded-2xl p-3 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="text-xs font-bold text-amber-900">숫자를 쉼표, 띄어쓰기, 줄바꿈으로 붙여넣으세요:</label>
+                <select id="bulk-target-col" class="text-xs font-bold bg-white border border-amber-300 rounded-lg px-2 py-1 text-amber-900"></select>
+              </div>
+              <textarea id="bulk-paste-textarea" rows="3" placeholder="예: 6.5, 7, 7.5, 8, 6, 7.2, 8.5..."
+                class="w-full rounded-xl border border-amber-300 p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 bg-white"></textarea>
+              <div class="flex justify-end gap-2">
+                <button id="btn-bulk-cancel" type="button" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-600">닫기</button>
+                <button id="btn-bulk-apply" type="button" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold">선택한 열에 채우기</button>
+              </div>
+            </div>
+
+            <!-- 현재 선택 열의 기초 통계량 & 대푯값 옵션 배지 -->
+            <div class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs">
+                <span class="font-bold text-slate-600">📌 대푯값 표시 옵션:</span>
+                <div class="flex flex-wrap items-center gap-3 font-semibold text-slate-700">
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" data-rep-opt="showMean" class="rep-opt-chk rounded w-4 h-4 text-violet-500" checked />
+                    <span>평균</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" data-rep-opt="showMedian" class="rep-opt-chk rounded w-4 h-4 text-indigo-500" checked />
+                    <span>중앙값</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" data-rep-opt="showMode" class="rep-opt-chk rounded w-4 h-4 text-rose-500" checked />
+                    <span>최빈값</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                <div class="rounded-2xl bg-sky-50 border border-sky-100 p-2 text-center">
+                  <div class="text-[11px] font-semibold text-sky-600">개수 (N)</div>
+                  <div id="stat-raw-count" class="text-base sm:text-lg font-extrabold text-sky-900 mt-0.5">0개</div>
+                </div>
+                <div class="rounded-2xl bg-emerald-50 border border-emerald-100 p-2 text-center">
+                  <div class="text-[11px] font-semibold text-emerald-600">최솟값</div>
+                  <div id="stat-raw-min" class="text-base sm:text-lg font-extrabold text-emerald-900 mt-0.5">-</div>
+                </div>
+                <div class="rounded-2xl bg-pink-50 border border-pink-100 p-2 text-center">
+                  <div class="text-[11px] font-semibold text-pink-600">최댓값</div>
+                  <div id="stat-raw-max" class="text-base sm:text-lg font-extrabold text-pink-900 mt-0.5">-</div>
+                </div>
+                <div id="card-raw-mean" class="rounded-2xl bg-violet-50 border border-violet-200 p-2 text-center">
+                  <div class="text-[11px] font-semibold text-violet-600">평균</div>
+                  <div id="stat-raw-mean" class="text-base sm:text-lg font-extrabold text-violet-900 mt-0.5">-</div>
+                </div>
+                <div id="card-raw-median" class="rounded-2xl bg-indigo-50 border border-indigo-200 p-2 text-center" title="">
+                  <div class="text-[11px] font-semibold text-indigo-600">중앙값</div>
+                  <div id="stat-raw-median" class="text-base sm:text-lg font-extrabold text-indigo-900 mt-0.5 truncate">-</div>
+                </div>
+                <div id="card-raw-mode" class="rounded-2xl bg-rose-50 border border-rose-200 p-2 text-center" title="">
+                  <div class="text-[11px] font-semibold text-rose-600">최빈값</div>
+                  <div id="stat-raw-mode" class="text-sm sm:text-base font-extrabold text-rose-900 mt-0.5 truncate">-</div>
+                </div>
+              </div>
+              <div id="stat-raw-rep-hint" class="text-[11px] text-slate-500 px-1"></div>
+            </div>
+
+            <!-- 다중 열 스프레드시트 테이블 -->
+            <div class="overflow-x-auto rounded-2xl border border-slate-200 max-h-[470px] overflow-y-auto">
+              <table class="w-full border-collapse text-sm">
+                <thead id="raw-grid-thead" class="sticky top-0 z-10 bg-slate-100 text-slate-700 text-xs shadow-xs"></thead>
+                <tbody id="raw-grid-tbody" class="bg-white divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- (B) 도수분포표 직접 입력 패널 -->
+          <div id="freq-input-panel" class="hidden bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="font-title text-lg sm:text-xl text-slate-800">도수분포표 직접 입력 <span class="text-xs font-sans font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">열 제목 수정 가능</span></h2>
+                <p class="text-xs text-slate-500">계급과 도수를 직접 입력하세요. 상단 열 제목을 클릭하면 이름도 바꿀 수 있습니다.</p>
+              </div>
+              <button id="btn-add-freq-row" type="button" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition">
+                + 계급 행 추가
+              </button>
+            </div>
+
+            <div class="overflow-x-auto rounded-2xl border border-slate-200">
+              <table class="w-full border-collapse text-sm">
+                <thead>
+                  <tr class="bg-emerald-50 text-emerald-900 text-xs">
+                    <th class="py-2 px-2 border-b border-r border-emerald-100 text-center w-12">번호</th>
+                    <th class="py-1.5 px-2 border-b border-r border-emerald-100 text-center">
+                      <input id="direct-hdr-start" type="text" class="col-header-input w-full text-center font-bold py-1 text-emerald-900" />
+                    </th>
+                    <th class="py-1.5 px-2 border-b border-r border-emerald-100 text-center">
+                      <input id="direct-hdr-end" type="text" class="col-header-input w-full text-center font-bold py-1 text-emerald-900" />
+                    </th>
+                    <th class="py-1.5 px-2 border-b border-r border-emerald-100 text-center">
+                      <input id="direct-hdr-freq" type="text" class="col-header-input w-full text-center font-bold py-1 text-emerald-900" />
+                    </th>
+                    <th class="py-2 px-2 border-b border-emerald-100 text-center w-16">삭제</th>
+                  </tr>
+                </thead>
+                <tbody id="direct-freq-tbody" class="bg-white divide-y divide-slate-200"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 우측(4칸): 선택 열 정보 & 계급 설정 -->
+        <div class="lg:col-span-4 space-y-4">
+          <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="font-title text-lg sm:text-xl text-slate-800">⚙️ 열 정보 & 계급 설정</h2>
+              <button id="btn-auto-classes" type="button" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-600 hover:to-indigo-600 text-white text-xs font-bold shadow-xs transition">
+                ✨ 계급 자동 추천
+              </button>
+            </div>
+
+            <!-- 원자료 모드일 때 분석할 열 선택 -->
+            <div id="raw-col-selector-wrap">
+              <label class="block text-xs font-bold text-slate-600 mb-1">설정할 데이터 열 선택</label>
+              <select id="select-active-col-data" class="w-full px-3 py-2 rounded-xl border border-sky-300 bg-sky-50/50 text-sm font-bold text-sky-900 focus:outline-none focus:ring-2 focus:ring-sky-400"></select>
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">열 이름 (표·그래프 가로축 제목)</label>
+                <input id="input-data-name" type="text" placeholder="예: 평일 수면 시간"
+                  class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-sky-400" />
+              </div>
+
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1">자료 단위</label>
+                  <input id="input-data-unit" type="text" placeholder="예: 시간, 분, 회"
+                    class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1">도수 단위</label>
+                  <input id="input-freq-unit" type="text" placeholder="예: 명, 개"
+                    class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400" />
+                </div>
+              </div>
+
+              <!-- 계급 설정 (원자료 모드) -->
+              <div id="raw-class-settings" class="pt-2 border-t border-slate-100 space-y-3">
+                <div class="grid grid-cols-3 gap-2">
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">시작값 (이상)</label>
+                    <input id="input-class-start" type="number" step="any" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-center focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">계급의 크기</label>
+                    <input id="input-class-width" type="number" step="any" min="0.1" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-center focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">계급 개수</label>
+                    <input id="input-class-count" type="number" min="2" max="15" class="w-full px-2 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-center focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+                  </div>
+                </div>
+                <div id="out-of-range-alert" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800 font-medium">
+                  ⚠️ 현재 계급 범위를 벗어난 자료가 <span id="out-of-range-count" class="font-bold">0</span>개 있어요. '계급 자동 추천'을 눌러보세요!
+                </div>
+              </div>
+            </div>
+
+            <!-- 미니 미리보기 -->
+            <div class="pt-3 border-t border-slate-100">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-600">실시간 계급별 도수</span>
+                <button id="btn-go-charts" type="button" class="text-xs font-bold text-sky-600 hover:underline">표 & 그래프 보기 →</button>
+              </div>
+              <div id="mini-freq-preview" class="space-y-1.5 text-xs"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 표 & 그래프 탐색 ==================== -->
+    <section id="tab-charts" class="tab-section hidden space-y-5 animate-fade-up">
+      <!-- 상단 분석 열 선택 & 계급 빠른 조정 바 -->
+      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <div id="chart-col-picker-wrap" class="flex items-center gap-2">
+            <span class="text-xs font-bold text-slate-600">분석할 데이터 열:</span>
+            <select id="select-active-col-chart" class="px-3 py-1.5 rounded-xl border border-sky-300 bg-sky-50 text-sm font-bold text-sky-900 focus:outline-none"></select>
+          </div>
+          <div id="chart-quick-class-wrap" class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-slate-500 font-semibold">시작</span>
+            <input id="quick-start" type="number" step="any" class="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center font-bold" />
+            <span class="text-slate-500 font-semibold">크기</span>
+            <input id="quick-width" type="number" step="any" min="0.1" class="w-16 px-2 py-1 rounded-lg border border-slate-300 text-center font-bold" />
+            <span class="text-slate-500 font-semibold">개수</span>
+            <input id="quick-count" type="number" min="2" max="15" class="w-14 px-2 py-1 rounded-lg border border-slate-300 text-center font-bold" />
+          </div>
+        </div>
+
+        <button id="btn-go-poster" type="button" class="px-4 py-2 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white text-xs font-bold shadow-xs transition">
+          🎨 통계 포스터 제작실로 가기 →
+        </button>
+      </div>
+
+      <!-- 대푯값 분석 & 옵션 패널 -->
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-title text-lg text-slate-800">🎯 대푯값 분석 & 옵션</h2>
+            <div class="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-700 bg-slate-50 px-3 py-1.5 rounded-2xl border border-slate-200">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" data-rep-opt="showMean" class="rep-opt-chk rounded w-4 h-4 text-violet-500" checked />
+                <span class="text-violet-700">평균</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" data-rep-opt="showMedian" class="rep-opt-chk rounded w-4 h-4 text-indigo-500" checked />
+                <span class="text-indigo-700">중앙값</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" data-rep-opt="showMode" class="rep-opt-chk rounded w-4 h-4 text-rose-500" checked />
+                <span class="text-rose-700">최빈값</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer text-xs font-bold text-slate-700 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
+              <input id="chk-show-ref-lines" type="checkbox" class="rounded w-4 h-4 text-amber-500" />
+              <span>그래프에 평균·중앙값 기준선 표시</span>
+            </label>
+            <button id="btn-add-rep-card-to-poster" type="button" class="px-3 py-1.5 rounded-xl bg-violet-500 hover:bg-violet-600 text-white text-xs font-bold shadow-xs transition">
+              + 포스터에 대푯값 카드 추가
+            </button>
+          </div>
+        </div>
+
+        <div id="chart-rep-cards" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- 좌측(5칸): 도수분포표 & 상대도수표 -->
+        <div class="lg:col-span-5 bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm flex flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="font-title text-lg sm:text-xl text-slate-800">📋 도수분포표 & 상대도수표</h2>
+              <p id="chart-table-subtitle" class="text-xs text-slate-500">이상 ~ 미만 · 계급값 · 상대도수(합=1)</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-add-table-to-poster" type="button" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition">
+                + 포스터에 표 추가
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto rounded-2xl border border-slate-200 flex-1">
+            <table class="w-full border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="bg-gradient-to-r from-sky-50 to-emerald-50 text-slate-700">
+                  <th id="th-main-class" class="py-2.5 px-2 border-b border-r border-slate-200 font-bold text-center">계급</th>
+                  <th class="py-2.5 px-2 border-b border-r border-slate-200 font-bold text-center">계급값</th>
+                  <th id="th-main-freq" class="py-2.5 px-2 border-b border-r border-slate-200 font-bold text-center">도수</th>
+                  <th class="py-2.5 px-2 border-b border-slate-200 font-bold text-center">상대도수</th>
+                </tr>
+              </thead>
+              <tbody id="main-freq-tbody" class="divide-y divide-slate-200 bg-white"></tbody>
+              <tfoot id="main-freq-tfoot" class="bg-slate-50 font-bold text-slate-800 border-t-2 border-slate-300"></tfoot>
+            </table>
+          </div>
+
+          <div class="mt-4 rounded-2xl bg-indigo-50/70 border border-indigo-100 p-3.5 text-xs text-indigo-900 space-y-1">
+            <div class="font-bold">💡 중1 통계 핵심 체크</div>
+            <p>• <b>히스토그램</b>: 계급을 가로축, 도수를 세로축으로 하여 직사각형을 빈틈없이 붙여서 그려요.</p>
+            <p>• <b>도수분포다각형</b>: 각 직사각형 윗변의 중점을 잇고, 양 끝에 도수가 0인 계급을 추가해 가로축에 닫아요.</p>
+            <p>• <b>상대도수</b>: 도수의 총합이 다른 두 집단도 비율로 공정하게 비교할 수 있어요!</p>
+          </div>
+        </div>
+
+        <!-- 우측(7칸): 고해상도 그래프 뷰어 -->
+        <div class="lg:col-span-7 bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-title text-lg sm:text-xl text-slate-800">📈 통계 그래프</h2>
+            <button id="btn-add-chart-to-poster" type="button" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-400 hover:from-pink-600 hover:to-rose-500 text-white text-xs font-bold shadow-xs transition">
+              + 이 그래프를 포스터에 추가
+            </button>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5" id="chart-type-buttons">
+            <button data-chart="histogram" class="chart-type-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">히스토그램</button>
+            <button data-chart="polygon" class="chart-type-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">도수분포다각형</button>
+            <button data-chart="both" class="chart-type-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">히스토그램+다각형</button>
+            <button data-chart="relHistogram" class="chart-type-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">상대도수 히스토그램</button>
+            <button data-chart="relPolygon" class="chart-type-btn px-3 py-1.5 rounded-xl text-xs font-bold transition">상대도수 분포다각형</button>
+          </div>
+
+          <div class="relative w-full h-[320px] sm:h-[370px] rounded-2xl bg-slate-50/70 border border-slate-200 p-2 flex items-center justify-center">
+            <canvas id="main-stat-canvas" class="w-full h-full block"></canvas>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">그래프 제목 (비워두면 자동 생성)</label>
+              <input id="input-chart-title" type="text" placeholder="직접 입력 가능"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-400" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">파스텔 색상 테마</label>
+              <div class="flex items-center gap-2 pt-1" id="chart-palette-picker">
+                <button data-color="mint" class="color-swatch w-7 h-7 rounded-full bg-emerald-300 border-2 border-slate-300 hover:scale-110 transition" title="민트"></button>
+                <button data-color="blue" class="color-swatch w-7 h-7 rounded-full bg-sky-300 border-2 border-slate-300 hover:scale-110 transition" title="스카이 블루"></button>
+                <button data-color="pink" class="color-swatch w-7 h-7 rounded-full bg-pink-300 border-2 border-slate-300 hover:scale-110 transition" title="파스텔 핑크"></button>
+                <button data-color="lavender" class="color-swatch w-7 h-7 rounded-full bg-violet-300 border-2 border-slate-300 hover:scale-110 transition" title="소프트 라벤더"></button>
+                <button data-color="peach" class="color-swatch w-7 h-7 rounded-full bg-orange-300 border-2 border-slate-300 hover:scale-110 transition" title="피치"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-600">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input id="chk-show-values" type="checkbox" class="rounded w-4 h-4 text-sky-500" checked />
+              <span>막대/점 위 수치 표시</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input id="chk-show-grid" type="checkbox" class="rounded w-4 h-4 text-sky-500" checked />
+              <span>가로 눈금선 표시</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: 통계 포스터 제작실 (6종 레이아웃 + 무한 블록) ==================== -->
+    <section id="tab-poster" class="tab-section hidden animate-fade-up">
+      <!-- 교사 피드백 배너 -->
+      <div id="student-feedback-banner" class="hidden mb-4 rounded-2xl bg-gradient-to-r from-amber-50 to-pink-50 border-2 border-amber-300 p-3.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+        <div class="flex items-center gap-2.5">
+          <span id="student-fb-sticker" class="text-2xl">🌟</span>
+          <div>
+            <div class="text-xs font-extrabold text-amber-800">선생님의 칭찬 피드백이 도착했어요!</div>
+            <p id="student-fb-comment" class="text-sm font-semibold text-slate-800"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- 좌측(5칸): 포스터 에디터 -->
+        <div class="lg:col-span-5 space-y-4">
+          <!-- 1) 레이아웃 & 컬러 테마 카드 -->
+          <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="font-title text-xl text-slate-800">🎨 포스터 디자인 설정</h2>
+              <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">A4 세로</span>
+            </div>
+
+            <!-- 6가지 레이아웃 썸네일 선택 -->
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-2">레이아웃 선택 (6가지)</label>
+              <div class="grid grid-cols-3 gap-2" id="poster-layout-picker"></div>
+            </div>
+
+            <!-- 5가지 테마 -->
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1.5">컬러 테마</label>
+              <div class="flex flex-wrap items-center gap-1.5" id="poster-theme-picker">
+                <button data-theme="mint" class="theme-btn px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border-2 border-transparent">민트</button>
+                <button data-theme="blue" class="theme-btn px-3 py-1 rounded-full text-xs font-bold bg-sky-100 text-sky-800 border-2 border-transparent">스카이</button>
+                <button data-theme="pink" class="theme-btn px-3 py-1 rounded-full text-xs font-bold bg-pink-100 text-pink-800 border-2 border-transparent">블라썸</button>
+                <button data-theme="lavender" class="theme-btn px-3 py-1 rounded-full text-xs font-bold bg-violet-100 text-violet-800 border-2 border-transparent">라벤더</button>
+                <button data-theme="peach" class="theme-btn px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-800 border-2 border-transparent">피치</button>
+              </div>
+            </div>
+
+            <!-- 기본 헤더 정보 -->
+            <div class="space-y-2.5 pt-2 border-t border-slate-100">
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1">주제 배지</label>
+                  <input id="poster-topic" type="text" placeholder="예: 우리 반 생활 탐구"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-pink-400" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-600 mb-1">작성자 / 모둠명</label>
+                  <input id="poster-author" type="text" placeholder="예: 1-1반 2모둠"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-pink-400" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">포스터 제목</label>
+                <input id="poster-title" type="text" placeholder="포스터의 멋진 제목을 입력하세요"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-pink-400" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 2) 텍스트 입력 창 관리 -->
+          <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-title text-lg text-slate-800">📝 텍스트 입력 창 <span id="text-blocks-count" class="text-xs font-sans font-bold text-sky-600">(3)</span></h3>
+                <p class="text-[11px] text-slate-500">조사 동기, 조사 방법, 분석, 느낀 점 등 원하는 만큼 추가하세요.</p>
+              </div>
+              <button id="btn-add-text-block" type="button" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs transition shrink-0">
+                + 텍스트 창 추가
+              </button>
+            </div>
+
+            <!-- 중1 통계 분석 문장 팁 -->
+            <div>
+              <button id="btn-analysis-tips" type="button" class="text-[11px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-full border border-indigo-200 transition">
+                💡 중1 통계 분석 문장 팁 보기
+              </button>
+              <div id="analysis-tips-box" class="hidden mt-2 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 space-y-1.5">
+                <div class="font-bold">클릭하면 마지막(또는 통계 분석) 입력 창에 문장 틀이 추가돼요!</div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button type="button" class="tip-chip px-2 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-100 text-left">• 도수가 가장 큰 계급은 [ ] 이상 [ ] 미만이며, 전체의 약 [ ]%입니다.</button>
+                  <button type="button" class="tip-chip px-2 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-100 text-left">• 극단값의 영향으로 평균([ ])보다 중앙값([ ])이 이 자료의 중심을 더 잘 나타냅니다.</button>
+                  <button type="button" class="tip-chip px-2 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-100 text-left">• 최빈값은 [ ](으)로, 가장 많은 학생에게 나타난 값입니다.</button>
+                  <button type="button" class="tip-chip px-2 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-100 text-left">• 상대도수 분포다각형을 비교하면 [ ] 집단이 전반적으로 더 높게 분포합니다.</button>
+                  <button type="button" class="tip-chip px-2 py-1 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-100 text-left">• 전체적인 분포가 가운데에 모여 있는 종 모양을 보입니다.</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="text-blocks-editor" class="space-y-2.5"></div>
+          </div>
+
+          <!-- 3) 통계 자료 블록 관리 -->
+          <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-title text-lg text-slate-800">📊 통계 자료 블록 <span id="stat-blocks-count" class="text-xs font-sans font-bold text-emerald-600">(3)</span></h3>
+                <p class="text-[11px] text-slate-500">표, 히스토그램, 다각형, 요약 카드를 원하는 개수만큼 추가하세요.</p>
+              </div>
+              <button id="btn-add-stat-block" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-xs transition shrink-0">
+                + 통계 자료 추가
+              </button>
+            </div>
+
+            <div id="stat-blocks-editor" class="space-y-2.5"></div>
+          </div>
+        </div>
+
+        <!-- 우측(7칸): 실시간 A4 포스터 미리보기 -->
+        <div class="lg:col-span-7 space-y-3 lg:sticky lg:top-28">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl px-4 py-2.5 border border-slate-200 shadow-xs">
+            <span class="text-xs sm:text-sm font-bold text-slate-700">📄 실시간 A4 포스터 미리보기</span>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-zoom-out" type="button" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">-</button>
+              <button id="btn-zoom-fit" type="button" class="px-2.5 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">화면 맞춤</button>
+              <button id="btn-zoom-in" type="button" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">+</button>
+              <button id="btn-download-pdf-inline" type="button" class="ml-1 px-3.5 h-7 rounded-lg bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold transition">PDF 저장</button>
+            </div>
+          </div>
+
+          <div id="poster-preview-outer" class="w-full overflow-auto max-h-[82vh] rounded-3xl bg-slate-200/80 border border-slate-300 p-4 flex justify-center items-start">
+            <div id="poster-scale-holder" class="relative shadow-2xl rounded-sm overflow-hidden bg-white shrink-0">
+              <div id="poster-canvas-root" class="a4-poster-sheet bg-white text-slate-800 p-7 flex flex-col justify-between"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 3. 교사용 모아보기 갤러리 대시보드 ==================== -->
+  <section id="teacher-gallery-view" class="hidden flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-6 space-y-5 animate-fade-up">
+    <!-- 교사용 대시보드 상단 바 -->
+    <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-0.5 rounded-full bg-slate-800 text-white text-xs font-bold">교사용 대시보드</span>
+          <span id="teacher-total-count" class="text-xs font-bold text-violet-600 bg-violet-50 px-2.5 py-0.5 rounded-full border border-violet-200">제출 0건</span>
+        </div>
+        <h2 class="font-title text-2xl sm:text-3xl text-slate-800 mt-1">👩‍🏫 우리 반 통계 포스터 모아보기</h2>
+        <p class="text-xs sm:text-sm text-slate-500">학생들이 제출한 통계 포스터를 한눈에 보고, 클릭해서 크게 감상하거나 칭찬 피드백·PDF 다운로드를 할 수 있습니다.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-seed-demo-posters" type="button" class="px-3.5 py-2 rounded-2xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs sm:text-sm font-bold transition">
+          ✨ 예시 제출 포스터 3개 채우기
+        </button>
+        <button id="btn-back-to-student" type="button" class="px-4 py-2 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white text-xs sm:text-sm font-bold shadow-xs transition">
+          ← 학생 작업 화면으로
+        </button>
+      </div>
+    </div>
+
+    <!-- 학급 필터 & 검색 바 -->
+    <div class="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-xs font-bold text-slate-600">학급 필터:</span>
+        <select id="teacher-filter-class" class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold text-slate-700 bg-slate-50 focus:outline-none">
+          <option value="ALL">전체 학급</option>
+        </select>
+      </div>
+      <div class="flex-1 max-w-sm">
+        <input id="teacher-search-input" type="text" placeholder="제목, 작성자(모둠명), 입장코드 검색..."
+          class="w-full px-3.5 py-1.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+      </div>
+    </div>
+
+    <!-- 포스터 갤러리 그리드 -->
+    <div id="teacher-gallery-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+  </section>
+
+  <!-- ==================== 4. 교사용 포스터 확대 & 피드백 모달 ==================== -->
+  <div id="teacher-detail-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-white rounded-3xl max-w-6xl w-full max-h-[94vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 animate-fade-up">
+      <!-- 모달 헤더 -->
+      <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="tdm-class-badge" class="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-xs font-bold">1-1반</span>
+          <h3 id="tdm-title" class="font-title text-lg sm:text-xl text-slate-800">포스터 제목</h3>
+          <span id="tdm-author" class="text-xs font-semibold text-slate-500">작성자</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="tdm-download-pdf" type="button" class="px-3.5 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold transition">📄 PDF 다운로드</button>
+          <button id="tdm-delete-btn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-rose-100 hover:text-rose-600 text-slate-700 text-xs font-bold transition">🗑️ 삭제</button>
+          <button id="tdm-close-btn" type="button" class="w-8 h-8 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold">✕</button>
+        </div>
+      </div>
+
+      <!-- 모달 바디: 좌측 A4 포스터 확대 / 우측 교사 피드백 패널 -->
+      <div class="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+        <div id="tdm-preview-scroll" class="lg:col-span-8 bg-slate-200/80 overflow-auto p-4 flex justify-center items-start">
+          <div id="tdm-scale-holder" class="relative shadow-xl bg-white shrink-0">
+            <div id="tdm-poster-root" class="a4-poster-sheet bg-white text-slate-800 p-7 flex flex-col justify-between"></div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-4 p-5 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 overflow-y-auto space-y-4">
+          <div>
+            <h4 class="font-title text-lg text-slate-800">🌟 교사 칭찬 피드백</h4>
+            <p class="text-xs text-slate-500">스티커와 코멘트를 저장하면 학생의 포스터 제작 화면에도 실시간으로 전달됩니다!</p>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1.5">칭찬 스티커 선택</label>
+            <div class="grid grid-cols-2 gap-2" id="tdm-sticker-picker">
+              <button data-sticker="🌟 최고예요!" type="button" class="sticker-btn px-2.5 py-2 rounded-xl border-2 border-slate-200 text-xs font-bold hover:bg-amber-50 transition">🌟 최고예요!</button>
+              <button data-sticker="👍 분석이 날카로워요" type="button" class="sticker-btn px-2.5 py-2 rounded-xl border-2 border-slate-200 text-xs font-bold hover:bg-sky-50 transition">👍 분석이 날카로워요</button>
+              <button data-sticker="🎨 디자인 센스 굿" type="button" class="sticker-btn px-2.5 py-2 rounded-xl border-2 border-slate-200 text-xs font-bold hover:bg-pink-50 transition">🎨 디자인 센스 굿</button>
+              <button data-sticker="💡 아이디어 반짝" type="button" class="sticker-btn px-2.5 py-2 rounded-xl border-2 border-slate-200 text-xs font-bold hover:bg-emerald-50 transition">💡 아이디어 반짝</button>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">선생님 코멘트</label>
+            <textarea id="tdm-feedback-input" rows="4" placeholder="예: 극단값의 영향을 정확히 파악해 평균과 중앙값을 비교한 점이 아주 훌륭합니다!"
+              class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400"></textarea>
+          </div>
+
+          <button id="tdm-save-feedback" type="button" class="w-full py-2.5 rounded-2xl bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:from-violet-600 hover:to-fuchsia-600 text-white font-bold text-sm shadow-sm transition">
+            💌 피드백 저장하기
+          </button>
+
+          <div class="pt-3 border-t border-slate-100 text-xs text-slate-500 space-y-1">
+            <div><b>입장코드:</b> <span id="tdm-room-code" class="font-mono">-</span></div>
+            <div><b>제출 시각:</b> <span id="tdm-submitted-at">-</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 5. 토스트 / 확인 모달 / PDF 로딩 ==================== -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <div id="custom-modal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-xl border border-slate-200 space-y-4 animate-fade-up">
+      <h3 id="modal-title" class="font-title text-xl text-slate-800">확인</h3>
+      <p id="modal-message" class="text-sm text-slate-600 leading-relaxed"></p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button id="modal-cancel" type="button" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold">취소</button>
+        <button id="modal-confirm" type="button" class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-bold">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pdf-loading-overlay" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl px-8 py-6 shadow-2xl flex flex-col items-center gap-3 text-center">
+      <div class="w-10 h-10 border-4 border-pink-200 border-t-pink-500 rounded-full animate-spin"></div>
+      <div class="font-title text-lg text-slate-800">고해상도 A4 포스터 PDF 생성 중...</div>
+      <p class="text-xs text-slate-500">잠시만 기다려 주세요! 곧 다운로드가 시작됩니다.</p>
+    </div>
+  </div>
+
+  <!-- ==================== 6. 메인 애플리케이션 스크립트 ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, deleteDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. 환경 변수 및 디자인 팔레트
+    // =========================================================================
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) :  apiKey: "AIzaSy...",
+  authDomain: "math-stat-poster.firebaseapp.com",
+  projectId: "math-stat-poster",
+  storageBucket: "math-stat-poster.firebasestorage.app",
+  messagingSenderId: "123456789",
+  appId: "1:123456789:web:abcdef";
+    const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+    const CLIENT_SESSION_ID = 'sess_' + Math.random().toString(36).slice(2, 10);
+
+    const CHART_PALETTES = {
+      mint:     { barFill: 'rgba(110, 231, 183, 0.72)', barStroke: '#059669', line: '#047857', dot: '#065F46' },
+      blue:     { barFill: 'rgba(147, 197, 253, 0.72)', barStroke: '#2563EB', line: '#1D4ED8', dot: '#1E40AF' },
+      pink:     { barFill: 'rgba(249, 168, 212, 0.72)', barStroke: '#DB2777', line: '#BE185D', dot: '#9D174D' },
+      lavender: { barFill: 'rgba(196, 181, 253, 0.72)', barStroke: '#7C3AED', line: '#6D28D9', dot: '#5B21B6' },
+      peach:    { barFill: 'rgba(253, 186, 116, 0.72)', barStroke: '#EA580C', line: '#C2410C', dot: '#9A3412' },
+    };
+
+    const POSTER_THEMES = {
+      mint:     { bg: '#F0FDF4', headerBg: '#D1FAE5', accent: '#059669', border: '#6EE7B7', badgeBg: '#047857', soft: '#ECFDF5' },
+      blue:     { bg: '#EFF6FF', headerBg: '#DBEAFE', accent: '#2563EB', border: '#93C5FD', badgeBg: '#1D4ED8', soft: '#EFF6FF' },
+      pink:     { bg: '#FDF2F8', headerBg: '#FCE7F3', accent: '#DB2777', border: '#F9A8D4', badgeBg: '#BE185D', soft: '#FDF2F8' },
+      lavender: { bg: '#F5F3FF', headerBg: '#EDE9FE', accent: '#7C3AED', border: '#C4B5FD', badgeBg: '#6D28D9', soft: '#F5F3FF' },
+      peach:    { bg: '#FFF7ED', headerBg: '#FFEDD5', accent: '#EA580C', border: '#FDBA74', badgeBg: '#C2410C', soft: '#FFF7ED' },
+    };
+
+    const LAYOUT_OPTIONS = [
+      { id: 'classic2',  name: '클래식 2단',      svg: `<rect x="2" y="2" width="28" height="6" rx="1.5" fill="currentColor" opacity="0.7"/><rect x="2" y="10" width="13" height="20" rx="1.5" fill="currentColor" opacity="0.3"/><rect x="17" y="10" width="13" height="20" rx="1.5" fill="currentColor" opacity="0.45"/>` },
+      { id: 'topHero',   name: '상단 강조형',      svg: `<rect x="2" y="2" width="28" height="5" rx="1.5" fill="currentColor" opacity="0.7"/><rect x="2" y="9" width="28" height="11" rx="1.5" fill="currentColor" opacity="0.45"/><rect x="2" y="22" width="13" height="8" rx="1.5" fill="currentColor" opacity="0.28"/><rect x="17" y="22" width="13" height="8" rx="1.5" fill="currentColor" opacity="0.28"/>` },
+      { id: 'magazine',  name: '매거진 인포',      svg: `<rect x="2" y="2" width="18" height="7" rx="1.5" fill="currentColor" opacity="0.7"/><rect x="22" y="2" width="8" height="7" rx="1.5" fill="currentColor" opacity="0.35"/><rect x="2" y="11" width="10" height="19" rx="1.5" fill="currentColor" opacity="0.28"/><rect x="14" y="11" width="16" height="9" rx="1.5" fill="currentColor" opacity="0.45"/><rect x="14" y="22" width="16" height="8" rx="1.5" fill="currentColor" opacity="0.35"/>` },
+      { id: 'grid2x2',   name: '2×2 격자형',       svg: `<rect x="2" y="2" width="28" height="5" rx="1.5" fill="currentColor" opacity="0.7"/><rect x="2" y="9" width="13" height="9.5" rx="1.5" fill="currentColor" opacity="0.35"/><rect x="17" y="9" width="13" height="9.5" rx="1.5" fill="currentColor" opacity="0.45"/><rect x="2" y="20.5" width="13" height="9.5" rx="1.5" fill="currentColor" opacity="0.45"/><rect x="17" y="20.5" width="13" height="9.5" rx="1.5" fill="currentColor" opacity="0.35"/>` },
+      { id: 'newspaper', name: '통계 신문형',      svg: `<rect x="2" y="2" width="28" height="4" rx="1" fill="currentColor" opacity="0.8"/><line x1="2" y1="8" x2="30" y2="8" stroke="currentColor" stroke-width="1.2"/><rect x="2" y="10" width="8" height="20" rx="1" fill="currentColor" opacity="0.28"/><rect x="12" y="10" width="18" height="11" rx="1" fill="currentColor" opacity="0.45"/><rect x="12" y="23" width="18" height="7" rx="1" fill="currentColor" opacity="0.28"/>` },
+      { id: 'sidebar',   name: '사이드바 요약',    svg: `<rect x="2" y="2" width="9" height="28" rx="1.5" fill="currentColor" opacity="0.55"/><rect x="13" y="2" width="17" height="6" rx="1.5" fill="currentColor" opacity="0.7"/><rect x="13" y="10" width="17" height="9" rx="1.5" fill="currentColor" opacity="0.35"/><rect x="13" y="21" width="17" height="9" rx="1.5" fill="currentColor" opacity="0.35"/>` },
+    ];
+
+    const STAT_BLOCK_TYPES = [
+      { id: 'freqTable',    label: '도수분포표 (도수·상대도수)' },
+      { id: 'relTable',     label: '상대도수 집중표 (% 포함)' },
+      { id: 'histogram',    label: '히스토그램' },
+      { id: 'polygon',      label: '도수분포다각형' },
+      { id: 'both',         label: '히스토그램 + 도수분포다각형' },
+      { id: 'relHistogram', label: '상대도수 히스토그램' },
+      { id: 'relPolygon',   label: '상대도수 분포다각형' },
+      { id: 'summaryCard',  label: '핵심 요약 & 대푯값 카드' },
+    ];
+
+    const DEFAULT_CARD_OPTS = { count: true, minMax: true, mean: true, median: true, mode: true };
+
+    // =========================================================================
+    // 2. 수업용 예시 프리셋 데이터
+    // =========================================================================
+    function createPresetState(presetKey) {
+      if (presetKey === 'smartphone') {
+        return {
+          inputMode: 'raw',
+          rawRowLabelHeader: '학생 번호',
+          rawColumns: [
+            {
+              id: 'col_sp', name: '하루 스마트폰 사용 시간', unit: '시간', freqUnit: '명',
+              values: [1.5, 2.0, 2.5, 2.5, 3.0, 3.0, 3.2, 3.5, 3.5, 3.8, 4.0, 4.0, 4.2, 4.5, 4.8, 5.0, 5.5, 6.0, 2.8, 3.5],
+              classStart: 1, classWidth: 1, classCount: 6
+            }
+          ],
+          activeColId: 'col_sp',
+          poster: {
+            layout: 'topHero', theme: 'blue',
+            topic: '우리 반 디지털 생활 탐구',
+            title: '우리 반 친구들은 하루에 스마트폰을 얼마나 사용할까?',
+            author: '1-1반 1모둠',
+            textBlocks: [
+              { id: 'tb_1', title: '1. 조사 동기', content: '쉬는 시간과 방과 후에 스마트폰을 보는 친구들이 많아, 우리 반의 실제 하루 사용 시간 분포를 조사해 보았습니다.' },
+              { id: 'tb_2', title: '2. 통계 분석', content: '3시간 이상 4시간 미만 계급의 도수가 가장 크며, 평균과 중앙값이 모두 약 3.6시간 부근에 모여 있습니다.' },
+              { id: 'tb_3', title: '3. 다짐 및 제언', content: '취침 1시간 전에는 스마트폰을 멀리 두고, 건강한 디지털 사용 습관을 함께 만들어 가면 좋겠습니다.' },
+            ],
+            statBlocks: [
+              { id: 'sb_1', type: 'both', colId: 'col_sp', caption: '하루 스마트폰 사용량 분포', span: 'full', showRefLines: true },
+              { id: 'sb_2', type: 'freqTable', colId: 'col_sp', caption: '도수분포표 및 상대도수', span: 'half' },
+              { id: 'sb_3', type: 'summaryCard', colId: 'col_sp', caption: '핵심 요약 & 대푯값', span: 'half', cardOpts: { ...DEFAULT_CARD_OPTS } },
+            ]
+          }
+        };
+      }
+      if (presetKey === 'books') {
+        return {
+          inputMode: 'raw',
+          rawRowLabelHeader: '학생 번호',
+          rawColumns: [
+            {
+              id: 'col_bk', name: '한 달 독서 권수', unit: '권', freqUnit: '명',
+              values: [1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 7, 8, 2, 3, 4, 28],
+              classStart: 0, classWidth: 5, classCount: 6
+            }
+          ],
+          activeColId: 'col_bk',
+          poster: {
+            layout: 'newspaper', theme: 'pink',
+            topic: '우리 반 독서 습관과 대푯값 탐구',
+            title: '평균 vs 중앙값! 우리 반은 한 달에 책을 몇 권 읽을까?',
+            author: '1-2반 3모둠',
+            textBlocks: [
+              { id: 'tb_1', title: '1. 조사 동기', content: '우리 반 친구들이 한 달 동안 읽는 책의 권수를 조사하고, 극단값이 있을 때 어떤 대푯값이 가장 적절한지 탐구해 보았습니다.' },
+              { id: 'tb_2', title: '2. 대푯값 비교 분석', content: '28권을 읽은 다독왕(극단값) 때문에 평균은 4.6권으로 높게 나왔지만, 중앙값은 3권, 최빈값은 2권(5회)입니다. 따라서 우리 반의 일반적인 독서량은 중앙값(3권)으로 대표하는 것이 더 적절합니다.' },
+              { id: 'tb_3', title: '3. 느낀 점', content: '무조건 평균만 보는 것이 아니라 자료의 분포와 극단값을 함께 살피고 중앙값·최빈값을 선택해야 한다는 것을 배웠습니다!' },
+            ],
+            statBlocks: [
+              { id: 'sb_1', type: 'histogram', colId: 'col_bk', caption: '한 달 독서 권수 히스토그램 (평균·중앙값 비교)', span: 'full', showRefLines: true },
+              { id: 'sb_2', type: 'summaryCard', colId: 'col_bk', caption: '핵심 요약 & 대푯값 비교', span: 'half', cardOpts: { ...DEFAULT_CARD_OPTS } },
+              { id: 'sb_3', type: 'freqTable', colId: 'col_bk', caption: '독서 권수 도수분포표', span: 'half' },
+            ]
+          }
+        };
+      }
+      // 기본 프리셋: 평일 vs 주말 수면시간 (다중 열 활용)
+      return {
+        inputMode: 'raw',
+        rawRowLabelHeader: '학생',
+        rawColumns: [
+          {
+            id: 'col_wd', name: '평일 수면 시간', unit: '시간', freqUnit: '명',
+            values: [5.5, 6.0, 6.5, 6.5, 7.0, 7.0, 7.0, 7.2, 7.5, 7.5, 7.5, 7.8, 8.0, 8.0, 8.2, 8.5, 6.8, 7.0, 7.5, 9.0],
+            classStart: 5, classWidth: 1, classCount: 5
+          },
+          {
+            id: 'col_we', name: '주말 수면 시간', unit: '시간', freqUnit: '명',
+            values: [7.0, 7.5, 8.0, 8.0, 8.5, 8.5, 9.0, 9.0, 9.0, 9.5, 9.5, 9.5, 10.0, 10.0, 10.5, 11.0, 8.5, 9.0, 9.5, 10.5],
+            classStart: 7, classWidth: 1, classCount: 5
+          }
+        ],
+        activeColId: 'col_wd',
+        poster: {
+          layout: 'classic2', theme: 'mint',
+          topic: '중1 우리 반 건강 통계 프로젝트',
+          title: '평일 vs 주말, 우리 반의 수면 시간은 얼마나 다를까?',
+          author: '1-1반 2모둠',
+          textBlocks: [
+            { id: 'tb_1', title: '1. 조사 동기', content: '평일 아침마다 피곤해하는 친구들이 많아 평일과 주말의 수면 시간을 직접 조사하여 비교해 보았습니다.' },
+            { id: 'tb_2', title: '2. 통계 분석', content: '평일에는 7~8시간 계급에 가장 많은 학생이 몰려 있으며(상대도수 0.45), 주말에는 전체 분포가 약 2시간 오른쪽으로 이동합니다.' },
+            { id: 'tb_3', title: '3. 결론 및 제언', content: '주말에 몰아서 자기보다 평일 수면 시간을 30분만 늘려도 훨씬 건강한 학교생활을 할 수 있을 것입니다.' },
+          ],
+          statBlocks: [
+            { id: 'sb_1', type: 'both', colId: 'col_wd', caption: '평일 수면 시간 분포', span: 'half', showRefLines: true },
+            { id: 'sb_2', type: 'relPolygon', colId: 'col_we', caption: '주말 수면 시간 상대도수', span: 'half', showRefLines: false },
+            { id: 'sb_3', type: 'summaryCard', colId: 'col_wd', caption: '평일 수면 대푯값 요약', span: 'half', cardOpts: { ...DEFAULT_CARD_OPTS } },
+            { id: 'sb_4', type: 'freqTable', colId: 'col_wd', caption: '평일 수면 도수분포표', span: 'half' },
+          ]
+        }
+      };
+    }
+
+    // =========================================================================
+    // 3. 앱 중앙 상태 (State)
+    // =========================================================================
+    const initialPreset = createPresetState('sleep');
+    let state = {
+      classCode: '1-1',
+      inputMode: initialPreset.inputMode,
+      rawRowLabelHeader: initialPreset.rawRowLabelHeader,
+      rawRowLabels: Array.from({ length: 25 }, (_, i) => `${i + 1}번`),
+      rawRows: 22,
+      rawColumns: initialPreset.rawColumns,
+      activeColId: initialPreset.activeColId,
+      directHeaders: { start: '계급 시작(이상)', end: '계급 끝(미만)', freq: '도수(명)' },
+      directDataName: '직접 입력 자료',
+      directDataUnit: '점',
+      directFreqUnit: '명',
+      directClasses: [
+        { start: 50, end: 60, freq: 3 },
+        { start: 60, end: 70, freq: 6 },
+        { start: 70, end: 80, freq: 9 },
+        { start: 80, end: 90, freq: 5 },
+        { start: 90, end: 100, freq: 2 },
+      ],
+      repOptions: { showMean: true, showMedian: true, showMode: true },
+      chart: { type: 'both', color: 'mint', customTitle: '', showValues: true, showGrid: true, showRefLines: false },
+      poster: initialPreset.poster,
+      lastSubmittedId: null,
+    };
+
+    let activeTab = 'data';
+    let isTeacherMode = false;
+    let posterZoom = 'fit';
+
+    // Firebase & 실시간 상태 변수
+    let db = null;
+    let currentUserId = 'local_' + Math.random().toString(36).slice(2, 8);
+    let currentRoomCode = null;
+    let unsubscribeRoom = null;
+    let unsubscribeGallery = null;
+    let syncTimer = null;
+    let submittedPosters = [];
+    let activeModalPosterId = null;
+    let selectedModalSticker = '🌟 최고예요!';
+    const localChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('stat_poster_collab_v1') : null;
+    const LOCAL_GALLERY_KEY = 'stat_poster_gallery_v1';
+
+    // =========================================================================
+    // 4. 유틸리티 & 통계 계산 엔진 (평균·중앙값·최빈값 포함)
+    // =========================================================================
+    function uid(prefix = 'id') {
+      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatNum(n) {
+      if (n === null || n === undefined || Number.isNaN(n)) return '-';
+      const rounded = Math.round(n * 100) / 100;
+      return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+    }
+
+    function formatRelFreq(freq, total) {
+      if (!total) return '0';
+      const val = freq / total;
+      return val.toFixed(2);
+    }
+
+    function getColumnById(st, colId) {
+      if (!st.rawColumns || !st.rawColumns.length) return null;
+      return st.rawColumns.find(c => c.id === colId) || st.rawColumns[0];
+    }
+
+    function computeStatsFor(st, targetColId) {
+      if (st.inputMode === 'direct') {
+        const classes = (st.directClasses || []).map(r => {
+          const s = Number(r.start) || 0;
+          const e = Number(r.end) || (s + 10);
+          const f = Math.max(0, Math.floor(Number(r.freq) || 0));
+          return { start: s, end: e, mid: Number(((s + e) / 2).toFixed(4)), freq: f, relFreq: 0, relFreqText: '0' };
+        });
+        const totalFreq = classes.reduce((a, b) => a + b.freq, 0);
+        classes.forEach(c => {
+          c.relFreq = totalFreq > 0 ? c.freq / totalFreq : 0;
+          c.relFreqText = formatRelFreq(c.freq, totalFreq);
+        });
+        const weightedSum = classes.reduce((s, c) => s + c.mid * c.freq, 0);
+        const mean = totalFreq > 0 ? weightedSum / totalFreq : null;
+
+        let medianClass = null;
+        if (totalFreq > 0) {
+          let cum = 0;
+          const halfPos = (totalFreq + 1) / 2;
+          for (const c of classes) {
+            cum += c.freq;
+            if (cum >= halfPos) { medianClass = c; break; }
+          }
+        }
+        const medianNum = medianClass ? medianClass.mid : null;
+        const medianText = medianClass
+          ? `${formatNum(medianClass.start)}~${formatNum(medianClass.end)} 계급 (계급값 ${formatNum(medianClass.mid)})`
+          : '-';
+        const medianBasis = medianClass
+          ? `누적도수가 전체(${totalFreq})의 중앙에 도달하는 계급`
+          : '도수를 입력하면 계산됩니다.';
+
+        const maxFreq = classes.length ? Math.max(...classes.map(c => c.freq)) : 0;
+        const modeClasses = maxFreq > 0 ? classes.filter(c => c.freq === maxFreq) : [];
+        const fUnit = st.directFreqUnit || '명';
+        const modeText = modeClasses.length
+          ? `${modeClasses.map(c => `${formatNum(c.start)}~${formatNum(c.end)}`).join(', ')} 계급 (${maxFreq}${fUnit})`
+          : '-';
+        const modeBasis = modeClasses.length
+          ? `도수가 가장 큰 계급(최빈 계급, ${maxFreq}${fUnit})`
+          : '도수를 입력하면 계산됩니다.';
+
+        return {
+          isDirect: true,
+          dataName: st.directDataName || '도수분포표 자료',
+          dataUnit: st.directDataUnit || '',
+          freqUnit: fUnit,
+          classes, totalFreq, outOfRangeCount: 0,
+          rawCount: totalFreq,
+          min: classes.length ? classes[0].start : null,
+          max: classes.length ? classes[classes.length - 1].end : null,
+          mean,
+          meanText: mean !== null ? `${formatNum(mean)}${st.directDataUnit || ''} (추정)` : '-',
+          meanBasis: mean !== null ? `Σ(계급값×도수) ÷ ${totalFreq} (계급값 추정)` : '도수를 입력하면 계산됩니다.',
+          medianNum, medianText, medianBasis,
+          modeText, modeBasis
+        };
+      }
+
+      const col = getColumnById(st, targetColId || st.activeColId);
+      if (!col) {
+        return {
+          isDirect: false, dataName: '자료', dataUnit: '', freqUnit: '명', classes: [], totalFreq: 0, outOfRangeCount: 0,
+          rawCount: 0, min: null, max: null, mean: null, meanText: '-', meanBasis: '-',
+          medianNum: null, medianText: '-', medianBasis: '-', modeText: '-', modeBasis: '-'
+        };
+      }
+
+      const start = Number(col.classStart) || 0;
+      const width = Math.max(0.1, Number(col.classWidth) || 10);
+      const count = Math.min(15, Math.max(1, Math.floor(Number(col.classCount) || 5)));
+      const nums = (col.values || []).filter(v => typeof v === 'number' && !Number.isNaN(v));
+
+      const classes = [];
+      for (let i = 0; i < count; i++) {
+        const cStart = Number((start + i * width).toFixed(4));
+        const cEnd = Number((start + (i + 1) * width).toFixed(4));
+        classes.push({ start: cStart, end: cEnd, mid: Number(((cStart + cEnd) / 2).toFixed(4)), freq: 0, relFreq: 0, relFreqText: '0' });
+      }
+
+      let outOfRangeCount = 0;
+      for (const val of nums) {
+        let placed = false;
+        for (const c of classes) {
+          if (val >= c.start && val < c.end) { c.freq++; placed = true; break; }
+        }
+        if (!placed) outOfRangeCount++;
+      }
+
+      const totalFreq = classes.reduce((s, c) => s + c.freq, 0);
+      classes.forEach(c => {
+        c.relFreq = totalFreq > 0 ? c.freq / totalFreq : 0;
+        c.relFreqText = formatRelFreq(c.freq, totalFreq);
+      });
+
+      const n = nums.length;
+      const u = col.unit || '';
+      const sum = nums.reduce((a, b) => a + b, 0);
+      const mean = n > 0 ? sum / n : null;
+      const meanText = mean !== null ? `${formatNum(mean)}${u}` : '-';
+      const meanBasis = n > 0 ? `합계(${formatNum(sum)}) ÷ ${n}개` : '자료를 입력하면 계산됩니다.';
+
+      let medianNum = null, medianText = '-', medianBasis = '자료를 입력하면 계산됩니다.';
+      if (n > 0) {
+        const sorted = [...nums].sort((a, b) => a - b);
+        if (n % 2 === 1) {
+          const midIdx = Math.floor(n / 2);
+          medianNum = sorted[midIdx];
+          medianText = `${formatNum(medianNum)}${u}`;
+          medianBasis = `오름차순 정렬 후 ${midIdx + 1}번째 값`;
+        } else {
+          const leftVal = sorted[n / 2 - 1];
+          const rightVal = sorted[n / 2];
+          medianNum = (leftVal + rightVal) / 2;
+          medianText = `${formatNum(medianNum)}${u}`;
+          medianBasis = `정렬 후 ${n / 2}번째(${formatNum(leftVal)})와 ${n / 2 + 1}번째(${formatNum(rightVal)})의 평균`;
+        }
+      }
+
+      let modeText = '-', modeBasis = '자료를 입력하면 계산됩니다.';
+      if (n > 0) {
+        const freqMap = new Map();
+        for (const v of nums) {
+          const key = Number(v.toFixed(4));
+          freqMap.set(key, (freqMap.get(key) || 0) + 1);
+        }
+        let maxCount = 0;
+        freqMap.forEach(cnt => { if (cnt > maxCount) maxCount = cnt; });
+        if (maxCount <= 1) {
+          modeText = '없음 (모두 1회)';
+          modeBasis = '모든 자료의 빈도가 1회로 같음';
+        } else {
+          const modeVals = [...freqMap.entries()]
+            .filter(([, cnt]) => cnt === maxCount)
+            .map(([val]) => val)
+            .sort((a, b) => a - b);
+          const countLabel = modeVals.length > 1 ? `각 ${maxCount}회` : `${maxCount}회`;
+          modeText = `${modeVals.map(formatNum).join(', ')}${u} (${countLabel})`;
+          modeBasis = `가장 많이(${countLabel}) 나타난 값`;
+        }
+      }
+
+      return {
+        isDirect: false,
+        dataName: col.name || '자료',
+        dataUnit: u,
+        freqUnit: col.freqUnit || '명',
+        classes, totalFreq, outOfRangeCount,
+        rawCount: n,
+        min: n ? Math.min(...nums) : null,
+        max: n ? Math.max(...nums) : null,
+        mean, meanText, meanBasis,
+        medianNum, medianText, medianBasis,
+        modeText, modeBasis
+      };
+    }
+
+    function autoRecommendClassesForCol(col) {
+      const nums = (col.values || []).filter(v => typeof v === 'number' && !Number.isNaN(v));
+      if (!nums.length) {
+        showToast('먼저 숫자를 입력해 주세요.', 'warn');
+        return;
+      }
+      const minV = Math.min(...nums);
+      const maxV = Math.max(...nums);
+      const range = Math.max(1, maxV - minV);
+      const targetCount = nums.length < 15 ? 5 : 6;
+      const rawStep = range / targetCount;
+      const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+      const norm = rawStep / mag;
+      let niceStep = 1;
+      if (norm <= 1) niceStep = 1;
+      else if (norm <= 2) niceStep = 2;
+      else if (norm <= 5) niceStep = 5;
+      else niceStep = 10;
+      const width = Number((niceStep * mag).toFixed(4));
+      const start = Number((Math.floor(minV / width) * width).toFixed(4));
+      let count = Math.ceil((maxV - start) / width);
+      if (start + count * width <= maxV) count += 1;
+      count = Math.min(12, Math.max(3, count));
+
+      col.classStart = start;
+      col.classWidth = width;
+      col.classCount = count;
+    }
+
+    // =========================================================================
+    // 5. 토스트 & 커스텀 확인 모달
+    // =========================================================================
+    function showToast(msg, type = 'info') {
+      const wrap = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-slate-800 text-white',
+        success: 'bg-emerald-600 text-white',
+        warn: 'bg-amber-500 text-white',
+        error: 'bg-rose-600 text-white'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-2xl shadow-lg text-xs sm:text-sm font-bold animate-fade-up ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s';
+        setTimeout(() => el.remove(), 260);
+      }, 2600);
+    }
+
+    let modalCallback = null;
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-message').textContent = message;
+      modalCallback = onConfirm;
+      document.getElementById('custom-modal').classList.remove('hidden');
+    }
+
+    function copyTextFallback(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+    }
+
+    // =========================================================================
+    // 6. 고해상도 통계 그래프 캔버스 렌더러 (히스토그램·다각형·상대도수·기준선)
+    // =========================================================================
+    function drawStatChart(canvas, stats, chartType, options = {}) {
+      if (!canvas) return;
+      const dpr = Math.max(2, window.devicePixelRatio || 2);
+      const cssW = options.fixedWidth || canvas.clientWidth || 560;
+      const cssH = options.fixedHeight || canvas.clientHeight || 340;
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      const compact = !!options.compact;
+      const palette = CHART_PALETTES[options.color || state.chart.color] || CHART_PALETTES.mint;
+      const isRel = chartType === 'relHistogram' || chartType === 'relPolygon';
+      const showBars = chartType === 'histogram' || chartType === 'both' || chartType === 'relHistogram';
+      const showPoly = chartType === 'polygon' || chartType === 'both' || chartType === 'relPolygon';
+      const showValues = options.showValues !== undefined ? options.showValues : state.chart.showValues;
+      const showGrid = options.showGrid !== undefined ? options.showGrid : state.chart.showGrid;
+      const classes = stats.classes || [];
+      const n = classes.length;
+
+      // 배경
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, cssW, cssH);
+
+      const typeNameMap = {
+        histogram: '히스토그램',
+        polygon: '도수분포다각형',
+        both: '히스토그램과 도수분포다각형',
+        relHistogram: '상대도수 히스토그램',
+        relPolygon: '상대도수 분포다각형'
+      };
+      const titleText = options.title || state.chart.customTitle.trim() || `${stats.dataName} ${typeNameMap[chartType] || ''}`;
+
+      // 제목
+      ctx.fillStyle = '#0F172A';
+      ctx.font = `700 ${compact ? 12 : 15}px "Pretendard", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(titleText, cssW / 2, compact ? 8 : 12);
+
+      if (!n || stats.totalFreq === 0) {
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = `600 ${compact ? 11 : 13}px "Pretendard", sans-serif`;
+        ctx.textBaseline = 'middle';
+        ctx.fillText('데이터를 입력하면 그래프가 자동으로 그려집니다.', cssW / 2, cssH / 2);
+        return;
+      }
+
+      const padTop = compact ? 32 : 44;
+      const padBottom = compact ? 40 : 52;
+      const padLeft = compact ? 42 : 56;
+      const padRight = compact ? 18 : 26;
+      const plotW = Math.max(80, cssW - padLeft - padRight);
+      const plotH = Math.max(60, cssH - padTop - padBottom);
+
+      const vals = classes.map(c => (isRel ? c.relFreq : c.freq));
+      const rawMax = Math.max(...vals, isRel ? 0.1 : 1);
+      let yMax;
+      if (isRel) {
+        yMax = Math.min(1, Math.ceil((rawMax * 1.18) * 10) / 10);
+        if (yMax <= rawMax) yMax = Math.min(1, yMax + 0.1);
+      } else {
+        const step = rawMax <= 5 ? 1 : rawMax <= 12 ? 2 : Math.ceil(rawMax / 5);
+        yMax = Math.ceil((rawMax * 1.15) / step) * step;
+        if (yMax <= rawMax) yMax += step;
+      }
+
+      // 양 끝 도수 0 계급 공간 확보 (도수분포다각형이 가로축에 닿도록)
+      const totalSlots = showPoly ? n + 2 : n;
+      const slotOffset = showPoly ? 1 : 0;
+      const slotW = plotW / totalSlots;
+
+      const xB = (i) => padLeft + (i + slotOffset) * slotW;
+      const xMid = (i) => padLeft + (i + slotOffset + 0.5) * slotW;
+      const yVal = (v) => padTop + plotH - (v / yMax) * plotH;
+
+      // 가로 눈금선 및 Y축 라벨
+      const ticks = 5;
+      ctx.font = `500 ${compact ? 9.5 : 11}px "Pretendard", sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for (let t = 0; t <= ticks; t++) {
+        const ratio = t / ticks;
+        const v = yMax * ratio;
+        const y = padTop + plotH - ratio * plotH;
+        if (showGrid && t > 0) {
+          ctx.beginPath();
+          ctx.strokeStyle = '#E2E8F0';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.moveTo(padLeft, y);
+          ctx.lineTo(padLeft + plotW, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.fillStyle = '#64748B';
+        const lbl = isRel ? v.toFixed(2) : (Number.isInteger(Math.round(v * 10) / 10) ? String(Math.round(v)) : v.toFixed(1));
+        ctx.fillText(lbl, padLeft - 6, y);
+      }
+
+      // Y축 단위
+      ctx.fillStyle = '#475569';
+      ctx.font = `700 ${compact ? 9.5 : 11}px "Pretendard", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(isRel ? '(상대도수)' : `(${stats.freqUnit || '명'})`, 6, padTop - 4);
+
+      // 히스토그램 막대 (간격 0, 빈틈없이 밀착)
+      if (showBars) {
+        classes.forEach((c, i) => {
+          const v = isRel ? c.relFreq : c.freq;
+          const bx = xB(i);
+          const by = yVal(v);
+          const bh = padTop + plotH - by;
+          ctx.fillStyle = palette.barFill;
+          ctx.fillRect(bx, by, slotW, bh);
+          ctx.strokeStyle = palette.barStroke;
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(bx, by, slotW, bh);
+
+          if (showValues && v > 0 && !showPoly) {
+            ctx.fillStyle = palette.dot;
+            ctx.font = `700 ${compact ? 9.5 : 11}px "Pretendard", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(isRel ? c.relFreqText : String(c.freq), bx + slotW / 2, by - 3);
+          }
+        });
+      }
+
+      // 도수분포다각형 (양 끝 도수 0 계급 중점 포함)
+      if (showPoly) {
+        const pts = [];
+        pts.push({ x: xMid(-1), y: yVal(0), label: '' });
+        classes.forEach((c, i) => {
+          const v = isRel ? c.relFreq : c.freq;
+          pts.push({ x: xMid(i), y: yVal(v), label: isRel ? c.relFreqText : String(c.freq), val: v });
+        });
+        pts.push({ x: xMid(n), y: yVal(0), label: '' });
+
+        // 다각형 아래 은은한 채우기 (막대 없을 때)
+        if (!showBars) {
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.closePath();
+          ctx.fillStyle = palette.barFill.replace('0.72', '0.28');
+          ctx.fill();
+        }
+
+        // 선 연결
+        ctx.beginPath();
+        ctx.strokeStyle = palette.line;
+        ctx.lineWidth = compact ? 2.2 : 2.8;
+        ctx.lineJoin = 'round';
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.stroke();
+
+        // 꼭짓점 원 & 수치
+        pts.forEach((pt, idx) => {
+          ctx.beginPath();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.strokeStyle = palette.dot;
+          ctx.lineWidth = 2;
+          ctx.arc(pt.x, pt.y, compact ? 3.2 : 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          if (showValues && idx > 0 && idx < pts.length - 1 && pt.val > 0) {
+            ctx.fillStyle = palette.dot;
+            ctx.font = `700 ${compact ? 9.5 : 11}px "Pretendard", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(pt.label, pt.x, pt.y - 6);
+          }
+        });
+      }
+
+      // X, Y 기준축
+      ctx.beginPath();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.6;
+      ctx.moveTo(padLeft, padTop);
+      ctx.lineTo(padLeft, padTop + plotH);
+      ctx.lineTo(padLeft + plotW, padTop + plotH);
+      ctx.stroke();
+
+      // 평균·중앙값 세로 기준선 표시
+      const showRefLines = options.showRefLines !== undefined ? options.showRefLines : !!state.chart.showRefLines;
+      if (showRefLines && classes.length > 0) {
+        const firstStart = classes[0].start;
+        const lastEnd = classes[n - 1].end;
+        const mapValToX = (val) => {
+          for (let i = 0; i < n; i++) {
+            const c = classes[i];
+            if (val >= c.start && val <= c.end && c.end > c.start) {
+              return xB(i) + ((val - c.start) / (c.end - c.start)) * slotW;
+            }
+          }
+          const avgW = (lastEnd - firstStart) / n || 1;
+          return xB(0) + ((val - firstStart) / avgW) * slotW;
+        };
+
+        const repOpts = state.repOptions || { showMean: true, showMedian: true };
+        const refItems = [];
+        if (repOpts.showMean && stats.mean !== null) {
+          refItems.push({ val: stats.mean, label: `평균 ${formatNum(stats.mean)}`, color: '#E11D48', dash: [6, 4] });
+        }
+        if (repOpts.showMedian && stats.medianNum !== null) {
+          refItems.push({ val: stats.medianNum, label: `중앙값 ${formatNum(stats.medianNum)}`, color: '#7C3AED', dash: [2, 3] });
+        }
+
+        let prevLabelX = null;
+        refItems.forEach((ref) => {
+          const rx = mapValToX(ref.val);
+          if (rx < padLeft || rx > padLeft + plotW) return;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.strokeStyle = ref.color;
+          ctx.lineWidth = compact ? 1.8 : 2.2;
+          ctx.setLineDash(ref.dash);
+          ctx.moveTo(rx, padTop + 2);
+          ctx.lineTo(rx, padTop + plotH);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.font = `700 ${compact ? 9 : 10.5}px "Pretendard", sans-serif`;
+          const tw = ctx.measureText(ref.label).width;
+          const bw = tw + 10;
+          const bh = compact ? 15 : 18;
+          const clampedX = Math.min(Math.max(rx, padLeft + bw / 2 + 2), padLeft + plotW - bw / 2 - 2);
+          const isClose = prevLabelX !== null && Math.abs(clampedX - prevLabelX) < bw + 6;
+          const ly = isClose ? padTop + bh + 6 : padTop + 3;
+          prevLabelX = clampedX;
+
+          ctx.fillStyle = ref.color;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(clampedX - bw / 2, ly, bw, bh, 5);
+          else ctx.rect(clampedX - bw / 2, ly, bw, bh);
+          ctx.fill();
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ref.label, clampedX, ly + bh / 2 + 0.5);
+          ctx.restore();
+        });
+      }
+
+      // X축 계급 경계값 라벨
+      ctx.fillStyle = '#334155';
+      ctx.font = `600 ${compact ? 9.5 : 11}px "Pretendard", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (let i = 0; i <= n; i++) {
+        const bx = xB(i);
+        const val = i < n ? classes[i].start : classes[n - 1].end;
+        ctx.beginPath();
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.2;
+        ctx.moveTo(bx, padTop + plotH);
+        ctx.lineTo(bx, padTop + plotH + 4);
+        ctx.stroke();
+        ctx.fillText(formatNum(val), bx, padTop + plotH + 6);
+      }
+
+      // X축 제목
+      ctx.fillStyle = '#475569';
+      ctx.font = `700 ${compact ? 10 : 11.5}px "Pretendard", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      const xTitle = stats.dataUnit ? `${stats.dataName} (${stats.dataUnit})` : stats.dataName;
+      ctx.fillText(xTitle, padLeft + plotW / 2, cssH - 4);
+    }
+
+    // =========================================================================
+    // 7. TAB 1 렌더링: 스프레드시트 & 열 설정 & 대푯값 요약
+    // =========================================================================
+    function renderRawSpreadsheet() {
+      const thead = document.getElementById('raw-grid-thead');
+      const tbody = document.getElementById('raw-grid-tbody');
+
+      // 헤더 렌더링 (열 이름 인라인 편집 가능)
+      const colHeadersHtml = state.rawColumns.map((col) => {
+        const isActive = col.id === state.activeColId;
+        const canDelete = state.rawColumns.length > 1;
+        return `
+          <th class="py-1.5 px-2 border-b border-r border-slate-200 min-w-[140px] ${isActive ? 'bg-sky-50' : 'bg-slate-100'}">
+            <div class="flex items-center gap-1">
+              <button type="button" data-select-col="${col.id}" title="이 열 선택" class="w-4 h-4 rounded-full shrink-0 border-2 ${isActive ? 'bg-sky-500 border-sky-600' : 'bg-white border-slate-300'}"></button>
+              <input type="text" data-col-name="${col.id}" value="${escapeHtml(col.name)}"
+                class="col-header-input flex-1 min-w-0 px-1.5 py-1 text-center font-bold text-slate-800 text-xs" />
+              ${canDelete ? `<button type="button" data-del-col="${col.id}" title="열 삭제" class="text-slate-400 hover:text-rose-500 px-1 font-bold text-xs">✕</button>` : ''}
+            </div>
+          </th>
+        `;
+      }).join('');
+
+      thead.innerHTML = `
+        <tr>
+          <th class="py-1.5 px-2 border-b border-r border-slate-200 w-24 bg-slate-100">
+            <input id="input-row-label-header" type="text" value="${escapeHtml(state.rawRowLabelHeader || '학생')}"
+              class="col-header-input w-full text-center font-bold text-slate-700 text-xs py-1" />
+          </th>
+          ${colHeadersHtml}
+        </tr>
+      `;
+
+      // 바디 렌더링
+      const rowsCount = Math.max(state.rawRows || 20, ...state.rawColumns.map(c => (c.values || []).length + 2));
+      state.rawRows = rowsCount;
+      while (state.rawRowLabels.length < rowsCount) {
+        state.rawRowLabels.push(`${state.rawRowLabels.length + 1}번`);
+      }
+
+      let bodyHtml = '';
+      for (let r = 0; r < rowsCount; r++) {
+        const cells = state.rawColumns.map((col, cIdx) => {
+          const val = col.values[r];
+          const displayVal = (val === null || val === undefined || Number.isNaN(val)) ? '' : val;
+          return `
+            <td class="p-0 border-r border-slate-200">
+              <input type="number" step="any" data-r="${r}" data-c="${cIdx}" data-col-id="${col.id}" value="${displayVal}"
+                class="sheet-cell w-full px-2.5 py-1.5 text-center text-sm font-medium text-slate-800 bg-transparent" />
+            </td>
+          `;
+        }).join('');
+
+        bodyHtml += `
+          <tr class="hover:bg-slate-50/70">
+            <td class="p-0 border-r border-slate-200 bg-slate-50/60">
+              <input type="text" data-row-label="${r}" value="${escapeHtml(state.rawRowLabels[r] || `${r + 1}번`)}"
+                class="sheet-cell w-full px-2 py-1.5 text-center text-xs font-semibold text-slate-500 bg-transparent" />
+            </td>
+            ${cells}
+          </tr>
+        `;
+      }
+      tbody.innerHTML = bodyHtml;
+
+      // 헤더 이벤트 바인딩
+      document.getElementById('input-row-label-header').addEventListener('input', (e) => {
+        state.rawRowLabelHeader = e.target.value;
+        scheduleFirestoreSync();
+      });
+
+      thead.querySelectorAll('input[data-col-name]').forEach(inp => {
+        inp.addEventListener('input', (e) => {
+          const col = getColumnById(state, inp.dataset.colName);
+          if (col) {
+            col.name = e.target.value;
+            if (col.id === state.activeColId) {
+              document.getElementById('input-data-name').value = col.name;
+            }
+            populateColumnSelects();
+            updateRawSummaryAndMiniPreview();
+            scheduleFirestoreSync();
+          }
+        });
+      });
+
+      thead.querySelectorAll('button[data-select-col]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeColId = btn.dataset.selectCol;
+          syncSettingsPanelFromState();
+          renderRawSpreadsheet();
+          updateRawSummaryAndMiniPreview();
+        });
+      });
+
+      thead.querySelectorAll('button[data-del-col]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const cid = btn.dataset.delCol;
+          const col = getColumnById(state, cid);
+          openConfirmModal('데이터 열 삭제', `[${col?.name || '열'}]과 입력된 자료를 모두 삭제할까요?`, () => {
+            state.rawColumns = state.rawColumns.filter(c => c.id !== cid);
+            if (state.activeColId === cid) state.activeColId = state.rawColumns[0].id;
+            renderAll();
+            scheduleFirestoreSync();
+          });
+        });
+      });
+
+      // 행 라벨 및 셀 이벤트
+      tbody.querySelectorAll('input[data-row-label]').forEach(inp => {
+        inp.addEventListener('input', (e) => {
+          state.rawRowLabels[Number(inp.dataset.rowLabel)] = e.target.value;
+          scheduleFirestoreSync();
+        });
+      });
+
+      tbody.querySelectorAll('input[data-col-id]').forEach(inp => {
+        inp.addEventListener('focus', () => {
+          if (state.activeColId !== inp.dataset.colId) {
+            state.activeColId = inp.dataset.colId;
+            syncSettingsPanelFromState();
+            updateRawSummaryAndMiniPreview();
+          }
+        });
+        inp.addEventListener('input', (e) => {
+          const col = getColumnById(state, inp.dataset.colId);
+          const r = Number(inp.dataset.r);
+          if (!col) return;
+          const raw = e.target.value.trim();
+          col.values[r] = raw === '' ? null : Number(raw);
+          updateRawSummaryAndMiniPreview();
+          scheduleFirestoreSync();
+        });
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            const nextR = Number(inp.dataset.r) + 1;
+            const nextEl = tbody.querySelector(`input[data-r="${nextR}"][data-c="${inp.dataset.c}"]`);
+            if (nextEl) nextEl.focus();
+          }
+        });
+      });
+    }
+
+    function renderDirectFreqTable() {
+      document.getElementById('direct-hdr-start').value = state.directHeaders.start;
+      document.getElementById('direct-hdr-end').value = state.directHeaders.end;
+      document.getElementById('direct-hdr-freq').value = state.directHeaders.freq;
+
+      const tbody = document.getElementById('direct-freq-tbody');
+      tbody.innerHTML = state.directClasses.map((row, idx) => `
+        <tr class="hover:bg-emerald-50/30">
+          <td class="py-1.5 px-2 border-r border-slate-200 text-center text-xs font-bold text-slate-400">${idx + 1}</td>
+          <td class="p-0 border-r border-slate-200">
+            <input type="number" step="any" data-df-idx="${idx}" data-df-field="start" value="${row.start}"
+              class="sheet-cell w-full px-2 py-2 text-center text-sm font-semibold" />
+          </td>
+          <td class="p-0 border-r border-slate-200">
+            <input type="number" step="any" data-df-idx="${idx}" data-df-field="end" value="${row.end}"
+              class="sheet-cell w-full px-2 py-2 text-center text-sm font-semibold" />
+          </td>
+          <td class="p-0 border-r border-slate-200">
+            <input type="number" min="0" step="1" data-df-idx="${idx}" data-df-field="freq" value="${row.freq}"
+              class="sheet-cell w-full px-2 py-2 text-center text-sm font-bold text-emerald-700" />
+          </td>
+          <td class="py-1 px-2 text-center">
+            <button type="button" data-df-del="${idx}" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold">✕</button>
+          </td>
+        </tr>
+      `).join('');
+
+      tbody.querySelectorAll('input[data-df-idx]').forEach(inp => {
+        inp.addEventListener('input', (e) => {
+          const i = Number(inp.dataset.dfIdx);
+          const f = inp.dataset.dfField;
+          state.directClasses[i][f] = Number(e.target.value) || 0;
+          updateRawSummaryAndMiniPreview();
+          scheduleFirestoreSync();
+        });
+      });
+
+      tbody.querySelectorAll('button[data-df-del]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (state.directClasses.length <= 2) {
+            showToast('계급은 최소 2개 이상 유지해야 합니다.', 'warn');
+            return;
+          }
+          state.directClasses.splice(Number(btn.dataset.dfDel), 1);
+          renderDirectFreqTable();
+          updateRawSummaryAndMiniPreview();
+          scheduleFirestoreSync();
+        });
+      });
+    }
+
+    function populateColumnSelects() {
+      const opts = state.rawColumns.map(c => `<option value="${c.id}">${escapeHtml(c.name || '이름 없음')}</option>`).join('');
+      ['select-active-col-data', 'select-active-col-chart', 'bulk-target-col'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.innerHTML = opts;
+          el.value = getColumnById(state, state.activeColId)?.id || state.rawColumns[0]?.id;
+        }
+      });
+    }
+
+    function syncSettingsPanelFromState() {
+      const isRaw = state.inputMode === 'raw';
+      document.getElementById('raw-input-panel').classList.toggle('hidden', !isRaw);
+      document.getElementById('freq-input-panel').classList.toggle('hidden', isRaw);
+      document.getElementById('raw-col-selector-wrap').classList.toggle('hidden', !isRaw);
+      document.getElementById('raw-class-settings').classList.toggle('hidden', !isRaw);
+      document.getElementById('btn-auto-classes').classList.toggle('hidden', !isRaw);
+      document.getElementById('chart-col-picker-wrap').classList.toggle('hidden', !isRaw);
+      document.getElementById('chart-quick-class-wrap').classList.toggle('hidden', !isRaw);
+
+      const rawBtn = document.getElementById('mode-raw-btn');
+      const freqBtn = document.getElementById('mode-freq-btn');
+      if (isRaw) {
+        rawBtn.className = 'px-4 py-2 rounded-2xl text-sm font-bold transition bg-sky-100 text-sky-800 border-2 border-sky-400';
+        freqBtn.className = 'px-4 py-2 rounded-2xl text-sm font-bold transition bg-slate-100 text-slate-600 border-2 border-transparent hover:bg-slate-200';
+      } else {
+        freqBtn.className = 'px-4 py-2 rounded-2xl text-sm font-bold transition bg-emerald-100 text-emerald-800 border-2 border-emerald-400';
+        rawBtn.className = 'px-4 py-2 rounded-2xl text-sm font-bold transition bg-slate-100 text-slate-600 border-2 border-transparent hover:bg-slate-200';
+      }
+
+      populateColumnSelects();
+
+      if (isRaw) {
+        const col = getColumnById(state, state.activeColId);
+        if (col) {
+          document.getElementById('input-data-name').value = col.name || '';
+          document.getElementById('input-data-unit').value = col.unit || '';
+          document.getElementById('input-freq-unit').value = col.freqUnit || '명';
+          document.getElementById('input-class-start').value = col.classStart;
+          document.getElementById('input-class-width').value = col.classWidth;
+          document.getElementById('input-class-count').value = col.classCount;
+          document.getElementById('quick-start').value = col.classStart;
+          document.getElementById('quick-width').value = col.classWidth;
+          document.getElementById('quick-count').value = col.classCount;
+        }
+      } else {
+        document.getElementById('input-data-name').value = state.directDataName || '';
+        document.getElementById('input-data-unit').value = state.directDataUnit || '';
+        document.getElementById('input-freq-unit').value = state.directFreqUnit || '명';
+      }
+    }
+
+    function updateRawSummaryAndMiniPreview() {
+      const stats = computeStatsFor(state, state.activeColId);
+      const repOpts = state.repOptions || { showMean: true, showMedian: true, showMode: true };
+
+      document.getElementById('stat-raw-count').textContent = `${stats.rawCount}개`;
+      document.getElementById('stat-raw-min').textContent = formatNum(stats.min);
+      document.getElementById('stat-raw-max').textContent = formatNum(stats.max);
+
+      document.getElementById('card-raw-mean').classList.toggle('hidden', !repOpts.showMean);
+      document.getElementById('card-raw-median').classList.toggle('hidden', !repOpts.showMedian);
+      document.getElementById('card-raw-mode').classList.toggle('hidden', !repOpts.showMode);
+
+      document.getElementById('stat-raw-mean').textContent = stats.mean !== null ? formatNum(stats.mean) : '-';
+      document.getElementById('stat-raw-median').textContent = stats.medianNum !== null ? formatNum(stats.medianNum) : '-';
+      document.getElementById('stat-raw-mode').textContent = stats.modeText;
+
+      document.getElementById('card-raw-median').title = stats.medianBasis;
+      document.getElementById('card-raw-mode').title = stats.modeBasis;
+
+      const hints = [];
+      if (repOpts.showMean && stats.mean !== null) hints.push(`평균: ${stats.meanBasis}`);
+      if (repOpts.showMedian && stats.medianNum !== null) hints.push(`중앙값: ${stats.medianBasis}`);
+      if (repOpts.showMode && stats.modeText !== '-') hints.push(`최빈값: ${stats.modeBasis}`);
+      document.getElementById('stat-raw-rep-hint').textContent = hints.length ? `💡 ${hints.join('  |  ')}` : '';
+
+      const alertBox = document.getElementById('out-of-range-alert');
+      if (stats.outOfRangeCount > 0) {
+        document.getElementById('out-of-range-count').textContent = stats.outOfRangeCount;
+        alertBox.classList.remove('hidden');
+      } else {
+        alertBox.classList.add('hidden');
+      }
+
+      const maxF = Math.max(1, ...stats.classes.map(c => c.freq));
+      const miniWrap = document.getElementById('mini-freq-preview');
+      miniWrap.innerHTML = stats.classes.map(c => {
+        const pct = Math.round((c.freq / maxF) * 100);
+        return `
+          <div class="flex items-center gap-2">
+            <span class="w-24 text-slate-600 font-semibold shrink-0">${formatNum(c.start)} ~ ${formatNum(c.end)}</span>
+            <div class="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full bg-gradient-to-r from-emerald-300 to-sky-300 rounded-full transition-all" style="width:${pct}%"></div>
+            </div>
+            <span class="w-10 text-right font-bold text-slate-700">${c.freq}${escapeHtml(stats.freqUnit)}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 8. TAB 2 렌더링: 도수분포표 & 대푯값 카드 & 메인 그래프
+    // =========================================================================
+    function renderMainFreqTableAndChart() {
+      const stats = computeStatsFor(state, state.activeColId);
+      const unitStr = stats.dataUnit ? ` (${stats.dataUnit})` : '';
+      document.getElementById('th-main-class').textContent = `${stats.dataName}${unitStr}`;
+      document.getElementById('th-main-freq').textContent = `도수 (${stats.freqUnit})`;
+      document.getElementById('chart-table-subtitle').textContent = `${stats.dataName} · 이상 ~ 미만 · 상대도수 합계 = 1`;
+
+      document.getElementById('main-freq-tbody').innerHTML = stats.classes.map(c => `
+        <tr class="hover:bg-sky-50/40">
+          <td class="py-2 px-2 border-r border-slate-200 text-center font-semibold text-slate-700">${formatNum(c.start)} 이상 ~ ${formatNum(c.end)} 미만</td>
+          <td class="py-2 px-2 border-r border-slate-200 text-center text-slate-600">${formatNum(c.mid)}</td>
+          <td class="py-2 px-2 border-r border-slate-200 text-center font-bold text-emerald-700">${c.freq}</td>
+          <td class="py-2 px-2 text-center font-bold text-sky-700">${c.relFreqText}</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('main-freq-tfoot').innerHTML = `
+        <tr>
+          <td class="py-2 px-2 border-r border-slate-200 text-center">합계</td>
+          <td class="py-2 px-2 border-r border-slate-200 text-center text-slate-400">-</td>
+          <td class="py-2 px-2 border-r border-slate-200 text-center text-emerald-700">${stats.totalFreq}</td>
+          <td class="py-2 px-2 text-center text-sky-700">${stats.totalFreq > 0 ? '1.00' : '0'}</td>
+        </tr>
+      `;
+
+      // 대푯값 분석 카드 렌더링
+      const repOpts = state.repOptions || { showMean: true, showMedian: true, showMode: true };
+      const repCardsWrap = document.getElementById('chart-rep-cards');
+      const repCardItems = [];
+      if (repOpts.showMean) {
+        repCardItems.push(`
+          <div class="rounded-2xl bg-violet-50/80 border border-violet-200 p-3.5 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-violet-700">평균 ${stats.isDirect ? '(계급값 추정)' : ''}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-white text-violet-600 font-bold border border-violet-200">Mean</span>
+            </div>
+            <div class="text-xl font-extrabold text-violet-950 my-1">${escapeHtml(stats.meanText)}</div>
+            <div class="text-[11px] text-violet-800/80">${escapeHtml(stats.meanBasis)}</div>
+          </div>
+        `);
+      }
+      if (repOpts.showMedian) {
+        repCardItems.push(`
+          <div class="rounded-2xl bg-indigo-50/80 border border-indigo-200 p-3.5 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-indigo-700">중앙값 ${stats.isDirect ? '(추정 계급)' : ''}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-white text-indigo-600 font-bold border border-indigo-200">Median</span>
+            </div>
+            <div class="text-lg sm:text-xl font-extrabold text-indigo-950 my-1">${escapeHtml(stats.medianText)}</div>
+            <div class="text-[11px] text-indigo-800/80">${escapeHtml(stats.medianBasis)}</div>
+          </div>
+        `);
+      }
+      if (repOpts.showMode) {
+        repCardItems.push(`
+          <div class="rounded-2xl bg-rose-50/80 border border-rose-200 p-3.5 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-rose-700">최빈값 ${stats.isDirect ? '(최빈 계급)' : ''}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-white text-rose-600 font-bold border border-rose-200">Mode</span>
+            </div>
+            <div class="text-lg sm:text-xl font-extrabold text-rose-950 my-1">${escapeHtml(stats.modeText)}</div>
+            <div class="text-[11px] text-rose-800/80">${escapeHtml(stats.modeBasis)}</div>
+          </div>
+        `);
+      }
+      repCardsWrap.innerHTML = repCardItems.length
+        ? repCardItems.join('')
+        : `<div class="col-span-full text-center py-3 text-xs text-slate-400">위 체크박스에서 보고 싶은 대푯값(평균, 중앙값, 최빈값)을 선택해 주세요.</div>`;
+
+      // 차트 버튼 활성화 스타일
+      document.querySelectorAll('.chart-type-btn').forEach(btn => {
+        const active = btn.dataset.chart === state.chart.type;
+        btn.className = `chart-type-btn px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+          active ? 'bg-sky-500 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+        }`;
+      });
+
+      document.querySelectorAll('.color-swatch').forEach(sw => {
+        const active = sw.dataset.color === state.chart.color;
+        sw.classList.toggle('ring-2', active);
+        sw.classList.toggle('ring-offset-2', active);
+        sw.classList.toggle('ring-slate-800', active);
+      });
+
+      const canvas = document.getElementById('main-stat-canvas');
+      requestAnimationFrame(() => {
+        drawStatChart(canvas, stats, state.chart.type, { showRefLines: !!state.chart.showRefLines });
+      });
+    }
+
+    // =========================================================================
+    // 9. TAB 3 렌더링: 포스터 에디터 & 6종 A4 포스터 엔진
+    // =========================================================================
+    function renderLayoutPicker() {
+      const wrap = document.getElementById('poster-layout-picker');
+      wrap.innerHTML = LAYOUT_OPTIONS.map(opt => {
+        const active = state.poster.layout === opt.id;
+        return `
+          <button type="button" data-layout="${opt.id}" class="p-2 rounded-2xl border-2 flex flex-col items-center gap-1 transition ${
+            active ? 'border-pink-500 bg-pink-50/70 text-pink-700' : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300'
+          }">
+            <svg viewBox="0 0 32 32" class="w-8 h-8">${opt.svg}</svg>
+            <span class="text-[11px] font-bold">${opt.name}</span>
+          </button>
+        `;
+      }).join('');
+
+      wrap.querySelectorAll('button[data-layout]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.poster.layout = btn.dataset.layout;
+          renderLayoutPicker();
+          refreshMainPosterPreview();
+          scheduleFirestoreSync();
+        });
+      });
+
+      document.querySelectorAll('.theme-btn').forEach(btn => {
+        const active = btn.dataset.theme === state.poster.theme;
+        btn.classList.toggle('border-slate-800', active);
+        btn.classList.toggle('border-transparent', !active);
+      });
+    }
+
+    function renderTextBlocksEditor() {
+      const container = document.getElementById('text-blocks-editor');
+      const blocks = state.poster.textBlocks || [];
+      document.getElementById('text-blocks-count').textContent = `(${blocks.length})`;
+
+      container.innerHTML = blocks.map((b, i) => `
+        <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+          <div class="flex items-center gap-1.5">
+            <input type="text" data-tb-title="${b.id}" value="${escapeHtml(b.title)}" placeholder="항목 제목 (예: 조사 동기)"
+              class="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400" />
+            <button type="button" data-tb-up="${i}" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-600">▲</button>
+            <button type="button" data-tb-down="${i}" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-600">▼</button>
+            <button type="button" data-tb-del="${b.id}" class="w-7 h-7 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-xs font-bold text-rose-600">✕</button>
+          </div>
+          <textarea rows="2" data-tb-content="${b.id}" placeholder="내용을 입력하세요..."
+            class="w-full px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400">${escapeHtml(b.content)}</textarea>
+        </div>
+      `).join('');
+
+      container.querySelectorAll('input[data-tb-title]').forEach(inp => {
+        inp.addEventListener('input', (e) => {
+          const blk = blocks.find(x => x.id === inp.dataset.tbTitle);
+          if (blk) { blk.title = e.target.value; refreshMainPosterPreview(); scheduleFirestoreSync(); }
+        });
+      });
+      container.querySelectorAll('textarea[data-tb-content]').forEach(ta => {
+        ta.addEventListener('input', (e) => {
+          const blk = blocks.find(x => x.id === ta.dataset.tbContent);
+          if (blk) { blk.content = e.target.value; refreshMainPosterPreview(); scheduleFirestoreSync(); }
+        });
+      });
+      container.querySelectorAll('button[data-tb-up]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.tbUp);
+          if (idx > 0) {
+            [blocks[idx - 1], blocks[idx]] = [blocks[idx], blocks[idx - 1]];
+            renderTextBlocksEditor();
+            refreshMainPosterPreview();
+            scheduleFirestoreSync();
+          }
+        });
+      });
+      container.querySelectorAll('button[data-tb-down]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.tbDown);
+          if (idx < blocks.length - 1) {
+            [blocks[idx + 1], blocks[idx]] = [blocks[idx], blocks[idx + 1]];
+            renderTextBlocksEditor();
+            refreshMainPosterPreview();
+            scheduleFirestoreSync();
+          }
+        });
+      });
+      container.querySelectorAll('button[data-tb-del]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.poster.textBlocks = blocks.filter(x => x.id !== btn.dataset.tbDel);
+          renderTextBlocksEditor();
+          refreshMainPosterPreview();
+          scheduleFirestoreSync();
+        });
+      });
+    }
+
+    function renderStatBlocksEditor() {
+      const container = document.getElementById('stat-blocks-editor');
+      const blocks = state.poster.statBlocks || [];
+      document.getElementById('stat-blocks-count').textContent = `(${blocks.length})`;
+
+      const colOptions = state.rawColumns.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+      const typeOptions = STAT_BLOCK_TYPES.map(t => `<option value="${t.id}">${t.label}</option>`).join('');
+      const isChartBlock = (t) => ['histogram', 'polygon', 'both', 'relHistogram', 'relPolygon'].includes(t);
+
+      container.innerHTML = blocks.map((b, i) => {
+        const co = { ...DEFAULT_CARD_OPTS, ...(b.cardOpts || {}) };
+        const extraOptsHtml = b.type === 'summaryCard'
+          ? `
+            <div class="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-semibold text-slate-600 border-t border-emerald-200/60">
+              <span class="text-emerald-800 font-bold">표시 항목:</span>
+              <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" data-sb-copt="${b.id}:mean" ${co.mean ? 'checked' : ''} class="rounded w-3.5 h-3.5 text-violet-500" />평균</label>
+              <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" data-sb-copt="${b.id}:median" ${co.median ? 'checked' : ''} class="rounded w-3.5 h-3.5 text-indigo-500" />중앙값</label>
+              <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" data-sb-copt="${b.id}:mode" ${co.mode ? 'checked' : ''} class="rounded w-3.5 h-3.5 text-rose-500" />최빈값</label>
+              <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" data-sb-copt="${b.id}:count" ${co.count ? 'checked' : ''} class="rounded w-3.5 h-3.5 text-sky-500" />개수</label>
+              <label class="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" data-sb-copt="${b.id}:minMax" ${co.minMax ? 'checked' : ''} class="rounded w-3.5 h-3.5 text-emerald-500" />최소/최대</label>
+            </div>
+          `
+          : isChartBlock(b.type)
+          ? `
+            <div class="flex items-center pt-1 text-[11px] font-semibold text-slate-600 border-t border-emerald-200/60">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" data-sb-ref="${b.id}" ${b.showRefLines ? 'checked' : ''} class="rounded w-3.5 h-3.5 text-amber-500" />
+                <span>평균·중앙값 기준선 표시</span>
+              </label>
+            </div>
+          `
+          : '';
+
+        return `
+          <div class="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-3 space-y-2">
+            <div class="flex items-center gap-1.5">
+              <select data-sb-type="${b.id}" class="flex-1 px-2 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800">${typeOptions}</select>
+              <button type="button" data-sb-up="${i}" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-600">▲</button>
+              <button type="button" data-sb-down="${i}" class="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-600">▼</button>
+              <button type="button" data-sb-del="${b.id}" class="w-7 h-7 rounded-lg bg-rose-50 border border-rose-200 hover:bg-rose-100 text-xs font-bold text-rose-600">✕</button>
+            </div>
+            <div class="grid grid-cols-12 gap-1.5">
+              ${state.inputMode === 'raw' ? `<select data-sb-col="${b.id}" class="col-span-5 px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-sky-800">${colOptions}</select>` : ''}
+              <input type="text" data-sb-cap="${b.id}" value="${escapeHtml(b.caption || '')}" placeholder="자료 소제목(캡션)"
+                class="${state.inputMode === 'raw' ? 'col-span-4' : 'col-span-9'} px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px]" />
+              <select data-sb-span="${b.id}" class="col-span-3 px-1.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-bold text-slate-600">
+                <option value="half">기본 너비</option>
+                <option value="full">전체 너비</option>
+              </select>
+            </div>
+            ${extraOptsHtml}
+          </div>
+        `;
+      }).join('');
+
+      blocks.forEach(b => {
+        const tSel = container.querySelector(`select[data-sb-type="${b.id}"]`);
+        if (tSel) {
+          tSel.value = b.type;
+          tSel.addEventListener('change', (e) => {
+            b.type = e.target.value;
+            if (b.type === 'summaryCard' && !b.cardOpts) b.cardOpts = { ...DEFAULT_CARD_OPTS };
+            renderStatBlocksEditor();
+            refreshMainPosterPreview();
+            scheduleFirestoreSync();
+          });
+        }
+        const cSel = container.querySelector(`select[data-sb-col="${b.id}"]`);
+        if (cSel) {
+          cSel.value = getColumnById(state, b.colId)?.id || state.rawColumns[0]?.id;
+          cSel.addEventListener('change', (e) => { b.colId = e.target.value; refreshMainPosterPreview(); scheduleFirestoreSync(); });
+        }
+        const sSel = container.querySelector(`select[data-sb-span="${b.id}"]`);
+        if (sSel) {
+          sSel.value = b.span || 'half';
+          sSel.addEventListener('change', (e) => { b.span = e.target.value; refreshMainPosterPreview(); scheduleFirestoreSync(); });
+        }
+        const capInp = container.querySelector(`input[data-sb-cap="${b.id}"]`);
+        if (capInp) {
+          capInp.addEventListener('input', (e) => { b.caption = e.target.value; refreshMainPosterPreview(); scheduleFirestoreSync(); });
+        }
+      });
+
+      container.querySelectorAll('input[data-sb-copt]').forEach(chk => {
+        chk.addEventListener('change', (e) => {
+          const [blkId, optKey] = chk.dataset.sbCopt.split(':');
+          const blk = blocks.find(x => x.id === blkId);
+          if (blk) {
+            if (!blk.cardOpts) blk.cardOpts = { ...DEFAULT_CARD_OPTS };
+            blk.cardOpts[optKey] = e.target.checked;
+            refreshMainPosterPreview();
+            scheduleFirestoreSync();
+          }
+        });
+      });
+
+      container.querySelectorAll('input[data-sb-ref]').forEach(chk => {
+        chk.addEventListener('change', (e) => {
+          const blk = blocks.find(x => x.id === chk.dataset.sbRef);
+          if (blk) {
+            blk.showRefLines = e.target.checked;
+            refreshMainPosterPreview();
+            scheduleFirestoreSync();
+          }
+        });
+      });
+
+      container.querySelectorAll('button[data-sb-up]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.sbUp);
+          if (idx > 0) {
+            [blocks[idx - 1], blocks[idx]] = [blocks[idx], blocks[idx - 1]];
+            renderStatBlocksEditor();
+            refreshMainPosterPreview();
+            scheduleFirestoreSync();
+          }
+        });
+      });
+      container.querySelectorAll('button[data-sb-down]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.sbDown);
+          if (idx < blocks.length - 1) {
+            [blocks[idx + 1], blocks[idx]] = [blocks[idx], blocks[idx + 1]];
+            renderStatBlocksEditor();
+            refreshMainPosterPreview();
+            scheduleFirestoreSync();
+          }
+        });
+      });
+      container.querySelectorAll('button[data-sb-del]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.poster.statBlocks = blocks.filter(x => x.id !== btn.dataset.sbDel);
+          renderStatBlocksEditor();
+          refreshMainPosterPreview();
+          scheduleFirestoreSync();
+        });
+      });
+    }
+
+    function buildStatBlockCard(st, blk, theme, canvasPrefix) {
+      const stats = computeStatsFor(st, blk.colId);
+      const caption = blk.caption?.trim() || `${stats.dataName} ${STAT_BLOCK_TYPES.find(t => t.id === blk.type)?.label || ''}`;
+
+      if (blk.type === 'freqTable' || blk.type === 'relTable') {
+        const isRelFocus = blk.type === 'relTable';
+        const rows = stats.classes.map(c => `
+          <tr class="border-b border-slate-100">
+            <td class="py-1 px-1.5 text-center font-semibold text-slate-700">${formatNum(c.start)}~${formatNum(c.end)}</td>
+            <td class="py-1 px-1.5 text-center text-slate-500">${formatNum(c.mid)}</td>
+            <td class="py-1 px-1.5 text-center font-bold text-slate-800">${c.freq}</td>
+            <td class="py-1 px-1.5 text-center font-bold" style="color:${theme.accent};">${c.relFreqText}${isRelFocus ? ` (${Math.round(c.relFreq * 100)}%)` : ''}</td>
+          </tr>
+        `).join('');
+
+        return {
+          html: `
+            <div class="rounded-2xl p-3 border bg-white shadow-xs space-y-1.5" style="border-color:${theme.border};">
+              <div class="font-title text-sm flex items-center gap-1.5" style="color:${theme.accent};">
+                <span>📋</span><span>${escapeHtml(caption)}</span>
+              </div>
+              <table class="w-full text-[10.5px] border-collapse">
+                <thead>
+                  <tr style="background:${theme.soft}; color:${theme.accent};">
+                    <th class="py-1 px-1 text-center font-bold rounded-tl-lg">계급(${escapeHtml(stats.dataUnit || '단위')})</th>
+                    <th class="py-1 px-1 text-center font-bold">계급값</th>
+                    <th class="py-1 px-1 text-center font-bold">도수(${escapeHtml(stats.freqUnit)})</th>
+                    <th class="py-1 px-1 text-center font-bold rounded-tr-lg">${isRelFocus ? '상대도수(%)' : '상대도수'}</th>
+                  </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+                <tfoot>
+                  <tr class="font-bold border-t border-slate-300" style="background:${theme.soft};">
+                    <td class="py-1 px-1 text-center">합계</td>
+                    <td class="py-1 px-1 text-center text-slate-400">-</td>
+                    <td class="py-1 px-1 text-center">${stats.totalFreq}</td>
+                    <td class="py-1 px-1 text-center" style="color:${theme.accent};">${stats.totalFreq ? (isRelFocus ? '1.00 (100%)' : '1.00') : '0'}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          `,
+          canvasTask: null
+        };
+      }
+
+      if (blk.type === 'summaryCard') {
+        const co = { ...DEFAULT_CARD_OPTS, ...(blk.cardOpts || {}) };
+        const topClass = stats.classes.reduce((best, c) => (c.freq > (best?.freq ?? -1) ? c : best), null);
+        const cells = [];
+
+        if (co.count) {
+          cells.push(`
+            <div class="rounded-xl p-2" style="background:${theme.soft};">
+              <div class="text-[9.5px] font-bold text-slate-500">자료 개수</div>
+              <div class="text-sm font-extrabold text-slate-800">${stats.totalFreq}${escapeHtml(stats.freqUnit)}</div>
+            </div>
+          `);
+        }
+        if (co.minMax) {
+          cells.push(`
+            <div class="rounded-xl p-2" style="background:${theme.soft};">
+              <div class="text-[9.5px] font-bold text-slate-500">최소 ~ 최대</div>
+              <div class="text-xs font-extrabold text-slate-800 mt-0.5">${formatNum(stats.min)} ~ ${formatNum(stats.max)}${escapeHtml(stats.dataUnit)}</div>
+            </div>
+          `);
+        }
+        if (co.mean) {
+          cells.push(`
+            <div class="rounded-xl p-2" style="background:${theme.soft};">
+              <div class="text-[9.5px] font-bold text-slate-500">평균</div>
+              <div class="text-sm font-extrabold" style="color:${theme.accent};">${escapeHtml(stats.meanText)}</div>
+            </div>
+          `);
+        }
+        if (co.median) {
+          cells.push(`
+            <div class="rounded-xl p-2" style="background:${theme.soft};">
+              <div class="text-[9.5px] font-bold text-slate-500">중앙값</div>
+              <div class="text-xs font-extrabold text-indigo-700 mt-0.5">${escapeHtml(stats.medianText)}</div>
+            </div>
+          `);
+        }
+        if (co.mode) {
+          cells.push(`
+            <div class="rounded-xl p-2 col-span-2" style="background:${theme.soft};">
+              <div class="text-[9.5px] font-bold text-slate-500">최빈값</div>
+              <div class="text-xs font-extrabold text-rose-700 mt-0.5">${escapeHtml(stats.modeText)}</div>
+            </div>
+          `);
+        }
+        cells.push(`
+          <div class="rounded-xl p-2 col-span-2" style="background:${theme.headerBg};">
+            <div class="text-[9.5px] font-bold text-slate-600">도수가 가장 큰 계급</div>
+            <div class="text-[11px] font-extrabold text-slate-900 mt-0.5">${topClass ? `${formatNum(topClass.start)} ~ ${formatNum(topClass.end)}${escapeHtml(stats.dataUnit)} (${topClass.freq}${escapeHtml(stats.freqUnit)}, ${topClass.relFreqText})` : '-'}</div>
+          </div>
+        `);
+
+        return {
+          html: `
+            <div class="rounded-2xl p-3 border bg-white shadow-xs space-y-2" style="border-color:${theme.border};">
+              <div class="font-title text-sm flex items-center gap-1.5" style="color:${theme.accent};">
+                <span>📌</span><span>${escapeHtml(caption)}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5 text-center">
+                ${cells.join('')}
+              </div>
+            </div>
+          `,
+          canvasTask: null
+        };
+      }
+
+      const cvsId = `${canvasPrefix}_${blk.id}`;
+      return {
+        html: `
+          <div class="rounded-2xl p-2 border bg-white shadow-xs" style="border-color:${theme.border};">
+            <canvas id="${cvsId}" class="w-full block"></canvas>
+          </div>
+        `,
+        canvasTask: { cvsId, stats, type: blk.type, title: caption, span: blk.span || 'half', showRefLines: !!blk.showRefLines }
+      };
+    }
+
+    function renderPosterToElement(rootEl, st, canvasPrefix = 'pcvs') {
+      if (!rootEl) return;
+      const p = st.poster;
+      const theme = POSTER_THEMES[p.theme] || POSTER_THEMES.mint;
+      const layout = p.layout || 'classic2';
+
+      rootEl.style.backgroundColor = theme.bg;
+
+      const textCardsHtml = (p.textBlocks || []).map(tb => `
+        <div class="rounded-2xl p-3.5 bg-white border shadow-xs" style="border-color:${theme.border};">
+          <div class="font-title text-[15px] mb-1.5 pb-1 border-b" style="color:${theme.accent}; border-color:${theme.headerBg};">${escapeHtml(tb.title || '제목')}</div>
+          <p class="text-[12px] text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(tb.content || '')}</p>
+        </div>
+      `).join('');
+
+      const builtStats = (p.statBlocks || []).map(blk => ({
+        blk,
+        ...buildStatBlockCard(st, blk, theme, canvasPrefix)
+      }));
+
+      const renderStatsGrid = (items, cols = 2) => {
+        if (!items.length) return '';
+        return `
+          <div class="grid grid-cols-${cols} gap-3 items-start">
+            ${items.map(it => `<div class="${(it.blk.span === 'full' && cols === 2) ? 'col-span-2' : ''}">${it.html}</div>`).join('')}
+          </div>
+        `;
+      };
+
+      const headerStandard = `
+        <div class="rounded-3xl px-6 py-5 border-2 shadow-xs" style="background:${theme.headerBg}; border-color:${theme.border};">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="px-3 py-0.5 rounded-full text-[11px] font-bold text-white" style="background:${theme.badgeBg};">${escapeHtml(p.topic || '중1 통계 탐구')}</span>
+            <span class="text-xs font-bold text-slate-700 bg-white/80 px-3 py-0.5 rounded-full">작성: ${escapeHtml(p.author || '모둠명')}</span>
+          </div>
+          <h1 class="font-title text-[26px] leading-snug text-slate-900">${escapeHtml(p.title || '통계 포스터 제목')}</h1>
+        </div>
+      `;
+
+      let bodyHtml = '';
+
+      if (layout === 'classic2') {
+        bodyHtml = `
+          ${headerStandard}
+          <div class="grid grid-cols-12 gap-4 my-4 flex-1 items-start">
+            <div class="col-span-5 space-y-3">${textCardsHtml}</div>
+            <div class="col-span-7">${renderStatsGrid(builtStats, 2)}</div>
+          </div>
+        `;
+      } else if (layout === 'topHero') {
+        const hero = builtStats[0];
+        const rest = builtStats.slice(1);
+        bodyHtml = `
+          ${headerStandard}
+          <div class="space-y-3.5 my-4 flex-1">
+            ${hero ? `<div>${hero.html}</div>` : ''}
+            ${rest.length ? renderStatsGrid(rest, 2) : ''}
+            <div class="grid grid-cols-2 gap-3">${textCardsHtml}</div>
+          </div>
+        `;
+      } else if (layout === 'magazine') {
+        bodyHtml = `
+          <div class="grid grid-cols-12 gap-3 items-stretch">
+            <div class="col-span-8 rounded-3xl p-5 border-2 flex flex-col justify-center" style="background:${theme.headerBg}; border-color:${theme.border};">
+              <span class="self-start px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white mb-1.5" style="background:${theme.badgeBg};">${escapeHtml(p.topic || '통계 매거진')}</span>
+              <h1 class="font-title text-[24px] leading-tight text-slate-900">${escapeHtml(p.title || '제목')}</h1>
+            </div>
+            <div class="col-span-4 rounded-3xl p-4 bg-white border-2 flex flex-col justify-center items-center text-center" style="border-color:${theme.border};">
+              <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">STATISTICS REPORT</div>
+              <div class="font-title text-base mt-1" style="color:${theme.accent};">${escapeHtml(p.author || '작성자')}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(st.classCode || '1-1')}반 수학 프로젝트</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-12 gap-4 my-4 flex-1 items-start">
+            <div class="col-span-4 space-y-3">${textCardsHtml}</div>
+            <div class="col-span-8">${renderStatsGrid(builtStats, 2)}</div>
+          </div>
+        `;
+      } else if (layout === 'grid2x2') {
+        const mixed = [];
+        const maxLen = Math.max((p.textBlocks || []).length, builtStats.length);
+        for (let i = 0; i < maxLen; i++) {
+          if (builtStats[i]) mixed.push(`<div class="${builtStats[i].blk.span === 'full' ? 'col-span-2' : ''}">${builtStats[i].html}</div>`);
+          if (p.textBlocks[i]) {
+            const tb = p.textBlocks[i];
+            mixed.push(`
+              <div class="rounded-2xl p-3.5 bg-white border shadow-xs" style="border-color:${theme.border};">
+                <div class="font-title text-[15px] mb-1.5 pb-1 border-b" style="color:${theme.accent}; border-color:${theme.headerBg};">${escapeHtml(tb.title)}</div>
+                <p class="text-[12px] text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(tb.content)}</p>
+              </div>
+            `);
+          }
+        }
+        bodyHtml = `
+          ${headerStandard}
+          <div class="grid grid-cols-2 gap-3.5 my-4 flex-1 items-start">${mixed.join('')}</div>
+        `;
+      } else if (layout === 'newspaper') {
+        bodyHtml = `
+          <div class="border-y-4 py-3 px-2 text-center bg-white rounded-xl" style="border-color:${theme.accent};">
+            <div class="flex items-center justify-between text-[10px] font-bold text-slate-500 px-2 mb-1">
+              <span>${escapeHtml(st.classCode || '1-1')}반 통계 신문</span>
+              <span>${escapeHtml(p.topic || '특집 기사')}</span>
+              <span>기자: ${escapeHtml(p.author || '모둠')}</span>
+            </div>
+            <h1 class="font-title text-[28px] leading-tight text-slate-900">${escapeHtml(p.title || '통계 특보')}</h1>
+          </div>
+          <div class="grid grid-cols-12 gap-3.5 my-4 flex-1 items-start">
+            <div class="col-span-4 space-y-3 border-r pr-3" style="border-color:${theme.border};">${textCardsHtml}</div>
+            <div class="col-span-8">${renderStatsGrid(builtStats, 2)}</div>
+          </div>
+        `;
+      } else {
+        // sidebar
+        bodyHtml = `
+          <div class="grid grid-cols-12 gap-4 flex-1 items-stretch">
+            <div class="col-span-4 rounded-3xl p-4 flex flex-col justify-between border-2" style="background:${theme.headerBg}; border-color:${theme.border};">
+              <div class="space-y-3">
+                <span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white" style="background:${theme.badgeBg};">${escapeHtml(p.topic || '통계 탐구')}</span>
+                <h1 class="font-title text-[22px] leading-snug text-slate-900">${escapeHtml(p.title || '제목')}</h1>
+                <div class="text-xs font-bold text-slate-700 bg-white/80 px-3 py-1 rounded-xl">작성: ${escapeHtml(p.author || '작성자')}</div>
+                <div class="space-y-2.5 pt-2">${textCardsHtml}</div>
+              </div>
+            </div>
+            <div class="col-span-8">${renderStatsGrid(builtStats, 2)}</div>
+          </div>
+        `;
+      }
+
+      const footerHtml = `
+        <div class="pt-2.5 mt-2 border-t flex items-center justify-between text-[10px] font-semibold text-slate-500" style="border-color:${theme.border};">
+          <span>통계톡톡! 중1 수학 통계 프로젝트 포스터</span>
+          <span>${escapeHtml(st.classCode || '1-1')}반 · ${escapeHtml(p.author || '')}</span>
+        </div>
+      `;
+
+      rootEl.innerHTML = `<div class="flex flex-col flex-1 justify-between">${bodyHtml}${footerHtml}</div>`;
+
+      // 내부 Canvas 그래프 그리기
+      builtStats.forEach((item, idx) => {
+        if (!item.canvasTask) return;
+        const { cvsId, stats, type, title, span, showRefLines } = item.canvasTask;
+        const cvs = rootEl.querySelector(`#${cvsId}`);
+        if (!cvs) return;
+        const isHeroTop = layout === 'topHero' && idx === 0;
+        let w = 340, h = 210;
+        if (isHeroTop) { w = 716; h = 260; }
+        else if (span === 'full') {
+          w = (layout === 'classic2') ? 410 : (layout === 'grid2x2' || layout === 'topHero') ? 716 : 475;
+          h = 230;
+        } else {
+          w = (layout === 'classic2') ? 198 : (layout === 'grid2x2' || layout === 'topHero') ? 348 : 230;
+          h = 195;
+        }
+        cvs.style.width = w + 'px';
+        cvs.style.height = h + 'px';
+        drawStatChart(cvs, stats, type, { fixedWidth: w, fixedHeight: h, color: p.theme, compact: true, title, showRefLines });
+      });
+    }
+
+    function applyPosterScale(outerEl, holderEl, sheetEl, zoomVal) {
+      if (!outerEl || !holderEl || !sheetEl) return;
+      const availW = Math.max(260, outerEl.clientWidth - 36);
+      const scale = zoomVal === 'fit' ? Math.min(1, availW / 794) : zoomVal;
+      sheetEl.style.transform = `scale(${scale})`;
+      const actualH = Math.max(1123, sheetEl.scrollHeight);
+      holderEl.style.width = `${Math.round(794 * scale)}px`;
+      holderEl.style.height = `${Math.round(actualH * scale)}px`;
+    }
+
+    function refreshMainPosterPreview() {
+      const root = document.getElementById('poster-canvas-root');
+      renderPosterToElement(root, state, 'mainp');
+      requestAnimationFrame(() => {
+        applyPosterScale(
+          document.getElementById('poster-preview-outer'),
+          document.getElementById('poster-scale-holder'),
+          root,
+          posterZoom
+        );
+      });
+    }
+
+    // =========================================================================
+    // 10. A4 고해상도 PDF 다운로드
+    // =========================================================================
+    async function exportPosterToPDF(targetState, fileNamePrefix) {
+      const overlay = document.getElementById('pdf-loading-overlay');
+      overlay.classList.remove('hidden');
+
+      const offscreen = document.createElement('div');
+      offscreen.style.position = 'fixed';
+      offscreen.style.left = '-9999px';
+      offscreen.style.top = '0';
+      offscreen.style.width = '794px';
+      offscreen.style.background = '#FFFFFF';
+      offscreen.style.zIndex = '-1';
+
+      const sheet = document.createElement('div');
+      sheet.className = 'a4-poster-sheet bg-white text-slate-800 p-7 flex flex-col justify-between';
+      offscreen.appendChild(sheet);
+      document.body.appendChild(offscreen);
+
+      try {
+        renderPosterToElement(sheet, targetState, 'pdfp_' + Date.now());
+        await new Promise(r => setTimeout(r, 220));
+
+        const canvas = await window.html2canvas(sheet, {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#FFFFFF',
+          width: 794,
+          height: Math.max(1123, sheet.scrollHeight),
+          windowWidth: 794
+        });
+
+        const imgData = canvas.toDataURL('image/png');
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const pageW = 210;
+        const pageH = 297;
+        const imgH = (canvas.height * pageW) / canvas.width;
+
+        if (imgH <= pageH) {
+          pdf.addImage(imgData, 'PNG', 0, 0, pageW, imgH);
+        } else {
+          const ratio = pageH / imgH;
+          const fitW = pageW * ratio;
+          const offsetX = (pageW - fitW) / 2;
+          pdf.addImage(imgData, 'PNG', offsetX, 0, fitW, pageH);
+        }
+
+        const safeName = (fileNamePrefix || targetState.poster.title || '통계포스터').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
+        pdf.save(`${safeName}.pdf`);
+        showToast('A4 PDF 포스터가 저장되었습니다!', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('PDF 생성 중 오류가 발생했습니다.', 'error');
+      } finally {
+        offscreen.remove();
+        overlay.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 11. Firebase 실시간 협업 + 교사용 모아보기 갤러리 (로컬 폴백 지원)
+    // =========================================================================
+    function updateRoomBadgeUI() {
+      const dot = document.getElementById('sync-status-dot');
+      const txt = document.getElementById('sync-status-text');
+      const badge = document.getElementById('active-room-badge');
+
+      if (currentRoomCode) {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 sync-dot-active';
+        txt.textContent = db ? '실시간 협업 중' : '로컬 탭 협업 중';
+        document.getElementById('current-room-code').textContent = currentRoomCode;
+        badge.classList.remove('hidden');
+        badge.classList.add('inline-flex');
+      } else {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-slate-300';
+        txt.textContent = '혼자 작업 중';
+        badge.classList.add('hidden');
+        badge.classList.remove('inline-flex');
+      }
+    }
+
+    function scheduleFirestoreSync() {
+      if (!currentRoomCode) return;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(async () => {
+        const payload = {
+          state: JSON.parse(JSON.stringify(state)),
+          updatedBy: CLIENT_SESSION_ID,
+          updatedAt: Date.now()
+        };
+        if (db) {
+          try {
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'stat_rooms', currentRoomCode);
+            await setDoc(roomRef, payload, { merge: true });
+          } catch (e) {
+            console.warn('Firestore sync error:', e);
+          }
+        } else {
+          try {
+            localStorage.setItem(`stat_room_${currentRoomCode}`, JSON.stringify(payload));
+            if (localChannel) localChannel.postMessage({ type: 'room_update', roomCode: currentRoomCode, payload });
+          } catch (_) {}
+        }
+      }, 260);
+    }
+
+    async function joinOrCreateRoom(code, isCreate = false) {
+      const cleanCode = code.trim().toUpperCase();
+      if (!/^[A-Z0-9]{6}$/.test(cleanCode)) {
+        showToast('입장코드는 영문/숫자 6자리여야 합니다.', 'warn');
+        return;
+      }
+
+      if (unsubscribeRoom) { unsubscribeRoom(); unsubscribeRoom = null; }
+      currentRoomCode = cleanCode;
+      updateRoomBadgeUI();
+
+      if (db) {
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'stat_rooms', cleanCode);
+        if (isCreate) {
+          await setDoc(roomRef, { state: JSON.parse(JSON.stringify(state)), updatedBy: CLIENT_SESSION_ID, updatedAt: Date.now() });
+          showToast(`협업 방 [${cleanCode}]이 생성되었습니다!`, 'success');
+        } else {
+          const snap = await getDoc(roomRef);
+          if (!snap.exists()) {
+            showToast(`입장코드 [${cleanCode}] 방을 찾을 수 없습니다.`, 'error');
+            currentRoomCode = null;
+            updateRoomBadgeUI();
+            return;
+          }
+          showToast(`협업 방 [${cleanCode}]에 참여했습니다!`, 'success');
+        }
+
+        unsubscribeRoom = onSnapshot(roomRef, (snap) => {
+          if (!snap.exists()) return;
+          const data = snap.data();
+          if (data.updatedBy === CLIENT_SESSION_ID || !data.state) return;
+          state = { ...state, ...data.state };
+          renderAll();
+        });
+      } else {
+        if (isCreate) {
+          localStorage.setItem(`stat_room_${cleanCode}`, JSON.stringify({ state, updatedBy: CLIENT_SESSION_ID, updatedAt: Date.now() }));
+          showToast(`협업 방 [${cleanCode}] 생성 완료! (같은 브라우저 탭 간 실시간 동기화)`, 'success');
+        } else {
+          const saved = localStorage.getItem(`stat_room_${cleanCode}`);
+          if (!saved) {
+            showToast(`입장코드 [${cleanCode}] 방을 찾을 수 없습니다.`, 'error');
+            currentRoomCode = null;
+            updateRoomBadgeUI();
+            return;
+          }
+          const parsed = JSON.parse(saved);
+          if (parsed?.state) { state = { ...state, ...parsed.state }; renderAll(); }
+          showToast(`협업 방 [${cleanCode}]에 참여했습니다!`, 'success');
+        }
+      }
+    }
+
+    function loadLocalGallery() {
+      try {
+        const raw = localStorage.getItem(LOCAL_GALLERY_KEY);
+        submittedPosters = raw ? JSON.parse(raw) : [];
+      } catch (_) {
+        submittedPosters = [];
+      }
+    }
+
+    function saveLocalGallery() {
+      try {
+        localStorage.setItem(LOCAL_GALLERY_KEY, JSON.stringify(submittedPosters));
+        if (localChannel) localChannel.postMessage({ type: 'gallery_update' });
+      } catch (_) {}
+    }
+
+    function checkStudentFeedbackBanner() {
+      const banner = document.getElementById('student-feedback-banner');
+      if (!state.lastSubmittedId) { banner.classList.add('hidden'); return; }
+      const item = submittedPosters.find(x => x.id === state.lastSubmittedId);
+      if (item && (item.feedback || item.sticker)) {
+        document.getElementById('student-fb-sticker').textContent = item.sticker || '🌟';
+        document.getElementById('student-fb-comment').textContent = item.feedback || '멋진 통계 포스터를 완성했어요!';
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    async function submitCurrentPosterToTeacher() {
+      const subId = state.lastSubmittedId || uid('sub');
+      state.lastSubmittedId = subId;
+      const entry = {
+        id: subId,
+        classCode: state.classCode || '1-1',
+        roomCode: currentRoomCode || '개별작업',
+        title: state.poster.title || '제목 없는 포스터',
+        author: state.poster.author || '익명 학생',
+        submittedAt: Date.now(),
+        sticker: '',
+        feedback: '',
+        snapshot: JSON.parse(JSON.stringify(state))
+      };
+
+      const existing = submittedPosters.find(x => x.id === subId);
+      if (existing) {
+        entry.sticker = existing.sticker || '';
+        entry.feedback = existing.feedback || '';
+      }
+
+      if (db) {
+        try {
+          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'submitted_posters', subId);
+          await setDoc(ref, entry, { merge: true });
+          showToast('선생님 모아보기 갤러리에 제출되었습니다!', 'success');
+        } catch (e) {
+          console.error(e);
+          showToast('제출 중 오류가 발생했습니다.', 'error');
+        }
+      } else {
+        const idx = submittedPosters.findIndex(x => x.id === subId);
+        if (idx >= 0) submittedPosters[idx] = entry;
+        else submittedPosters.unshift(entry);
+        saveLocalGallery();
+        if (isTeacherMode) renderTeacherGallery();
+        showToast('선생님 모아보기 갤러리에 제출되었습니다!', 'success');
+      }
+    }
+
+    async function seedDemoPosters() {
+      const demos = [
+        { key: 'sleep', classCode: '1-1', roomCode: 'SLP101' },
+        { key: 'smartphone', classCode: '1-1', roomCode: 'SMP204' },
+        { key: 'books', classCode: '1-2', roomCode: 'BOK309' },
+      ];
+      for (const d of demos) {
+        const pre = createPresetState(d.key);
+        const snap = {
+          ...state,
+          classCode: d.classCode,
+          inputMode: pre.inputMode,
+          rawRowLabelHeader: pre.rawRowLabelHeader,
+          rawColumns: pre.rawColumns,
+          activeColId: pre.activeColId,
+          poster: pre.poster,
+          repOptions: { showMean: true, showMedian: true, showMode: true }
+        };
+        const id = `demo_${d.key}`;
+        const entry = {
+          id,
+          classCode: d.classCode,
+          roomCode: d.roomCode,
+          title: pre.poster.title,
+          author: pre.poster.author,
+          submittedAt: Date.now(),
+          sticker: d.key === 'books' ? '👍 분석이 날카로워요' : '',
+          feedback: d.key === 'books' ? '극단값과 중앙값의 차이를 아주 명확하게 분석했어요!' : '',
+          snapshot: snap
+        };
+        if (db) {
+          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'submitted_posters', id);
+          await setDoc(ref, entry, { merge: true });
+        } else {
+          const idx = submittedPosters.findIndex(x => x.id === id);
+          if (idx >= 0) submittedPosters[idx] = entry;
+          else submittedPosters.unshift(entry);
+        }
+      }
+      if (!db) {
+        saveLocalGallery();
+        renderTeacherGallery();
+      }
+      showToast('예시 제출 포스터 3개가 갤러리에 채워졌습니다!', 'success');
+    }
+
+    function renderTeacherGallery() {
+      const filterSelect = document.getElementById('teacher-filter-class');
+      const prevClass = filterSelect.value || 'ALL';
+      const classes = [...new Set(submittedPosters.map(p => p.classCode || '1-1'))].sort();
+      filterSelect.innerHTML = `<option value="ALL">전체 학급 (${submittedPosters.length})</option>` +
+        classes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}반</option>`).join('');
+      filterSelect.value = classes.includes(prevClass) ? prevClass : 'ALL';
+
+      const search = (document.getElementById('teacher-search-input').value || '').trim().toLowerCase();
+      const filtered = submittedPosters.filter(item => {
+        if (filterSelect.value !== 'ALL' && item.classCode !== filterSelect.value) return false;
+        if (search) {
+          const hay = `${item.title} ${item.author} ${item.roomCode} ${item.classCode}`.toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      });
+
+      document.getElementById('teacher-total-count').textContent = `제출 ${filtered.length}건`;
+      const grid = document.getElementById('teacher-gallery-grid');
+
+      if (!filtered.length) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-white rounded-3xl border border-dashed border-slate-300 p-12 text-center space-y-2">
+            <div class="text-4xl">📭</div>
+            <div class="font-title text-xl text-slate-700">아직 제출된 통계 포스터가 없어요</div>
+            <p class="text-xs text-slate-500">학생 화면에서 <b>[📮 선생님께 제출하기]</b>를 누르거나 상단의 <b>[✨ 예시 제출 포스터 3개 채우기]</b>를 눌러보세요.</p>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(item => {
+        const dt = new Date(item.submittedAt || Date.now()).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+        return `
+          <div data-open-poster="${item.id}" class="group cursor-pointer bg-white rounded-3xl border border-slate-200/90 shadow-xs hover:shadow-xl hover:-translate-y-1 transition overflow-hidden flex flex-col">
+            <div class="relative bg-slate-100 p-3 flex justify-center overflow-hidden" style="height: 310px;">
+              <div class="relative shadow-md bg-white overflow-hidden" style="width: 210px; height: 290px;">
+                <div id="thumb_root_${item.id}" class="a4-poster-sheet bg-white text-slate-800 p-7 flex flex-col justify-between" style="transform: scale(0.264);"></div>
+              </div>
+              ${item.sticker ? `<span class="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold shadow-xs">${escapeHtml(item.sticker)}</span>` : ''}
+            </div>
+            <div class="p-4 flex-1 flex flex-col justify-between space-y-2">
+              <div>
+                <div class="flex items-center justify-between text-[11px] font-bold mb-1">
+                  <span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">${escapeHtml(item.classCode)}반</span>
+                  <span class="text-slate-400 font-mono">${escapeHtml(item.roomCode)} · ${dt}</span>
+                </div>
+                <h3 class="font-title text-base text-slate-800 line-clamp-1 group-hover:text-violet-600 transition">${escapeHtml(item.title)}</h3>
+                <p class="text-xs text-slate-500 font-semibold">${escapeHtml(item.author)}</p>
+              </div>
+              ${item.feedback ? `<div class="text-[11px] bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5 text-amber-900 line-clamp-2">💬 ${escapeHtml(item.feedback)}</div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 썸네일 렌더링 및 클릭 바인딩
+      filtered.forEach(item => {
+        const thumbEl = document.getElementById(`thumb_root_${item.id}`);
+        if (thumbEl && item.snapshot) {
+          renderPosterToElement(thumbEl, item.snapshot, `th_${item.id}`);
+        }
+      });
+
+      grid.querySelectorAll('[data-open-poster]').forEach(card => {
+        card.addEventListener('click', () => openTeacherDetailModal(card.dataset.openPoster));
+      });
+    }
+
+    function openTeacherDetailModal(posterId) {
+      const item = submittedPosters.find(x => x.id === posterId);
+      if (!item) return;
+      activeModalPosterId = posterId;
+      selectedModalSticker = item.sticker || '🌟 최고예요!';
+
+      document.getElementById('tdm-class-badge').textContent = `${item.classCode}반`;
+      document.getElementById('tdm-title').textContent = item.title;
+      document.getElementById('tdm-author').textContent = item.author;
+      document.getElementById('tdm-room-code').textContent = item.roomCode || '-';
+      document.getElementById('tdm-submitted-at').textContent = new Date(item.submittedAt || Date.now()).toLocaleString('ko-KR');
+      document.getElementById('tdm-feedback-input').value = item.feedback || '';
+
+      document.querySelectorAll('.sticker-btn').forEach(btn => {
+        const active = btn.dataset.sticker === selectedModalSticker;
+        btn.classList.toggle('border-violet-500', active);
+        btn.classList.toggle('bg-violet-50', active);
+        btn.classList.toggle('border-slate-200', !active);
+      });
+
+      const modal = document.getElementById('teacher-detail-modal');
+      modal.classList.remove('hidden');
+
+      const root = document.getElementById('tdm-poster-root');
+      renderPosterToElement(root, item.snapshot, 'tdm_' + item.id);
+      requestAnimationFrame(() => {
+        applyPosterScale(
+          document.getElementById('tdm-preview-scroll'),
+          document.getElementById('tdm-scale-holder'),
+          root,
+          'fit'
+        );
+      });
+    }
+
+    // =========================================================================
+    // 12. 전체 UI 동기화 및 탭 전환
+    // =========================================================================
+    function switchTab(tabName) {
+      activeTab = tabName;
+      document.querySelectorAll('.tab-section').forEach(sec => {
+        sec.classList.toggle('hidden', sec.id !== `tab-${tabName}`);
+      });
+      document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = `nav-tab-btn flex-1 sm:flex-none px-3 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center justify-center gap-1.5 ${
+          active ? 'bg-white text-sky-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+        }`;
+      });
+      if (tabName === 'charts') renderMainFreqTableAndChart();
+      if (tabName === 'poster') {
+        renderLayoutPicker();
+        renderTextBlocksEditor();
+        renderStatBlocksEditor();
+        refreshMainPosterPreview();
+        checkStudentFeedbackBanner();
+      }
+    }
+
+    function renderAll() {
+      document.getElementById('input-class-code').value = state.classCode || '1-1';
+      document.getElementById('input-chart-title').value = state.chart.customTitle || '';
+      document.getElementById('chk-show-values').checked = !!state.chart.showValues;
+      document.getElementById('chk-show-grid').checked = !!state.chart.showGrid;
+      document.getElementById('chk-show-ref-lines').checked = !!state.chart.showRefLines;
+
+      const repOpts = state.repOptions || { showMean: true, showMedian: true, showMode: true };
+      document.querySelectorAll('.rep-opt-chk').forEach(chk => {
+        const key = chk.dataset.repOpt;
+        if (key && repOpts[key] !== undefined) chk.checked = !!repOpts[key];
+      });
+
+      document.getElementById('poster-topic').value = state.poster.topic || '';
+      document.getElementById('poster-author').value = state.poster.author || '';
+      document.getElementById('poster-title').value = state.poster.title || '';
+
+      syncSettingsPanelFromState();
+      renderRawSpreadsheet();
+      renderDirectFreqTable();
+      updateRawSummaryAndMiniPreview();
+
+      if (activeTab === 'charts') renderMainFreqTableAndChart();
+      if (activeTab === 'poster') {
+        renderLayoutPicker();
+        renderTextBlocksEditor();
+        renderStatBlocksEditor();
+        refreshMainPosterPreview();
+      }
+      checkStudentFeedbackBanner();
+    }
+
+    // =========================================================================
+    // 13. 이벤트 리스너 바인딩 & 초기화
+    // =========================================================================
+    function bindEvents() {
+      // 탭 이동
+      document.querySelectorAll('.nav-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+      document.getElementById('btn-go-charts').addEventListener('click', () => switchTab('charts'));
+      document.getElementById('btn-go-poster').addEventListener('click', () => switchTab('poster'));
+
+      // 학급 코드
+      document.getElementById('input-class-code').addEventListener('input', (e) => {
+        state.classCode = e.target.value.trim() || '1-1';
+        if (activeTab === 'poster') refreshMainPosterPreview();
+        scheduleFirestoreSync();
+      });
+
+      // 협업 방 만들기 / 참여 / 복사 / 나가기
+      document.getElementById('btn-create-room').addEventListener('click', () => {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = '';
+        for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+        joinOrCreateRoom(code, true);
+      });
+      document.getElementById('btn-join-room').addEventListener('click', () => {
+        const code = document.getElementById('input-room-code').value;
+        joinOrCreateRoom(code, false);
+      });
+      document.getElementById('btn-copy-code').addEventListener('click', () => {
+        if (!currentRoomCode) return;
+        copyTextFallback(currentRoomCode);
+        showToast(`입장코드 [${currentRoomCode}]가 복사되었습니다!`, 'success');
+      });
+      document.getElementById('btn-leave-room').addEventListener('click', () => {
+        if (unsubscribeRoom) { unsubscribeRoom(); unsubscribeRoom = null; }
+        currentRoomCode = null;
+        updateRoomBadgeUI();
+        showToast('협업 방에서 나왔습니다.', 'info');
+      });
+
+      // 교사 제출 및 교사용 모아보기 토글
+      document.getElementById('btn-submit-poster').addEventListener('click', submitCurrentPosterToTeacher);
+      const toggleTeacherMode = (forceState) => {
+        isTeacherMode = typeof forceState === 'boolean' ? forceState : !isTeacherMode;
+        document.getElementById('student-workspace').classList.toggle('hidden', isTeacherMode);
+        document.getElementById('student-nav-bar').classList.toggle('hidden', isTeacherMode);
+        document.getElementById('teacher-gallery-view').classList.toggle('hidden', !isTeacherMode);
+        document.getElementById('btn-teacher-label').textContent = isTeacherMode ? '학생 화면으로' : '교사용 모아보기';
+        if (isTeacherMode) renderTeacherGallery();
+      };
+      document.getElementById('btn-toggle-teacher').addEventListener('click', () => toggleTeacherMode());
+      document.getElementById('btn-back-to-student').addEventListener('click', () => toggleTeacherMode(false));
+
+      // 입력 모드 전환
+      document.getElementById('mode-raw-btn').addEventListener('click', () => {
+        state.inputMode = 'raw';
+        renderAll();
+        scheduleFirestoreSync();
+      });
+      document.getElementById('mode-freq-btn').addEventListener('click', () => {
+        state.inputMode = 'direct';
+        renderAll();
+        scheduleFirestoreSync();
+      });
+
+      // 예시 프리셋 불러오기
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pre = createPresetState(btn.dataset.preset);
+          state.inputMode = pre.inputMode;
+          state.rawRowLabelHeader = pre.rawRowLabelHeader;
+          state.rawColumns = pre.rawColumns;
+          state.activeColId = pre.activeColId;
+          state.poster = pre.poster;
+          renderAll();
+          scheduleFirestoreSync();
+          showToast('예시 데이터를 불러왔습니다!', 'success');
+        });
+      });
+
+      // 데이터 초기화
+      document.getElementById('btn-clear-data').addEventListener('click', () => {
+        openConfirmModal('데이터 초기화', '현재 입력된 모든 자료를 비울까요?', () => {
+          state.rawColumns.forEach(c => { c.values = []; });
+          state.directClasses.forEach(r => { r.freq = 0; });
+          renderAll();
+          scheduleFirestoreSync();
+          showToast('데이터가 초기화되었습니다.', 'info');
+        });
+      });
+
+      // 다중 열 추가 / 행 추가 / 행 삭제 / 일괄 붙여넣기
+      document.getElementById('btn-add-data-col').addEventListener('click', () => {
+        const newId = uid('col');
+        state.rawColumns.push({
+          id: newId,
+          name: `새 자료 ${state.rawColumns.length + 1}`,
+          unit: '',
+          freqUnit: '명',
+          values: [],
+          classStart: 0,
+          classWidth: 10,
+          classCount: 5
+        });
+        state.activeColId = newId;
+        renderAll();
+        scheduleFirestoreSync();
+        showToast('새 데이터 열이 추가되었습니다!', 'success');
+      });
+
+      document.getElementById('btn-add-raw-row').addEventListener('click', () => {
+        state.rawRows += 5;
+        renderRawSpreadsheet();
+      });
+      document.getElementById('btn-del-raw-row').addEventListener('click', () => {
+        if (state.rawRows > 5) {
+          state.rawRows -= 5;
+          renderRawSpreadsheet();
+        }
+      });
+
+      document.getElementById('btn-bulk-paste-toggle').addEventListener('click', () => {
+        populateColumnSelects();
+        document.getElementById('bulk-paste-box').classList.toggle('hidden');
+      });
+      document.getElementById('btn-bulk-cancel').addEventListener('click', () => {
+        document.getElementById('bulk-paste-box').classList.add('hidden');
+      });
+      document.getElementById('btn-bulk-apply').addEventListener('click', () => {
+        const text = document.getElementById('bulk-paste-textarea').value;
+        const targetId = document.getElementById('bulk-target-col').value;
+        const col = getColumnById(state, targetId);
+        if (!col) return;
+        const nums = text.split(/[\s,;\t\n]+/).map(s => Number(s.trim())).filter(n => !Number.isNaN(n) && s !== '');
+        if (!nums.length) {
+          showToast('인식할 수 있는 숫자가 없습니다.', 'warn');
+          return;
+        }
+        col.values = nums;
+        state.activeColId = col.id;
+        autoRecommendClassesForCol(col);
+        document.getElementById('bulk-paste-textarea').value = '';
+        document.getElementById('bulk-paste-box').classList.add('hidden');
+        renderAll();
+        scheduleFirestoreSync();
+        showToast(`${nums.length}개 자료가 [${col.name}] 열에 채워졌습니다!`, 'success');
+      });
+
+      // 도수분포표 직접 입력 헤더 & 행 추가
+      ['start', 'end', 'freq'].forEach(field => {
+        document.getElementById(`direct-hdr-${field}`).addEventListener('input', (e) => {
+          state.directHeaders[field] = e.target.value;
+          scheduleFirestoreSync();
+        });
+      });
+      document.getElementById('btn-add-freq-row').addEventListener('click', () => {
+        const last = state.directClasses[state.directClasses.length - 1] || { start: 0, end: 10 };
+        const w = Math.max(1, (Number(last.end) - Number(last.start)) || 10);
+        state.directClasses.push({ start: Number(last.end), end: Number(last.end) + w, freq: 0 });
+        renderDirectFreqTable();
+        updateRawSummaryAndMiniPreview();
+        scheduleFirestoreSync();
+      });
+
+      // 선택 열 변경 & 열 설정 입력
+      const handleColSwitch = (colId) => {
+        state.activeColId = colId;
+        syncSettingsPanelFromState();
+        renderRawSpreadsheet();
+        updateRawSummaryAndMiniPreview();
+        if (activeTab === 'charts') renderMainFreqTableAndChart();
+      };
+      document.getElementById('select-active-col-data').addEventListener('change', (e) => handleColSwitch(e.target.value));
+      document.getElementById('select-active-col-chart').addEventListener('change', (e) => handleColSwitch(e.target.value));
+
+      document.getElementById('input-data-name').addEventListener('input', (e) => {
+        if (state.inputMode === 'raw') {
+          const col = getColumnById(state, state.activeColId);
+          if (col) col.name = e.target.value;
+          renderRawSpreadsheet();
+          populateColumnSelects();
+        } else {
+          state.directDataName = e.target.value;
+        }
+        scheduleFirestoreSync();
+      });
+      document.getElementById('input-data-unit').addEventListener('input', (e) => {
+        if (state.inputMode === 'raw') {
+          const col = getColumnById(state, state.activeColId);
+          if (col) col.unit = e.target.value;
+        } else {
+          state.directDataUnit = e.target.value;
+        }
+        updateRawSummaryAndMiniPreview();
+        scheduleFirestoreSync();
+      });
+      document.getElementById('input-freq-unit').addEventListener('input', (e) => {
+        if (state.inputMode === 'raw') {
+          const col = getColumnById(state, state.activeColId);
+          if (col) col.freqUnit = e.target.value;
+        } else {
+          state.directFreqUnit = e.target.value;
+        }
+        updateRawSummaryAndMiniPreview();
+        scheduleFirestoreSync();
+      });
+
+      const bindClassInput = (elId, prop) => {
+        document.getElementById(elId).addEventListener('input', (e) => {
+          const col = getColumnById(state, state.activeColId);
+          if (!col) return;
+          col[prop] = Number(e.target.value);
+          syncSettingsPanelFromState();
+          updateRawSummaryAndMiniPreview();
+          if (activeTab === 'charts') renderMainFreqTableAndChart();
+          scheduleFirestoreSync();
+        });
+      };
+      bindClassInput('input-class-start', 'classStart');
+      bindClassInput('input-class-width', 'classWidth');
+      bindClassInput('input-class-count', 'classCount');
+      bindClassInput('quick-start', 'classStart');
+      bindClassInput('quick-width', 'classWidth');
+      bindClassInput('quick-count', 'classCount');
+
+      document.getElementById('btn-auto-classes').addEventListener('click', () => {
+        const col = getColumnById(state, state.activeColId);
+        if (!col) return;
+        autoRecommendClassesForCol(col);
+        syncSettingsPanelFromState();
+        updateRawSummaryAndMiniPreview();
+        scheduleFirestoreSync();
+        showToast('자료 범위에 맞게 계급을 자동 추천했습니다!', 'success');
+      });
+
+      // TAB 2 그래프 옵션
+      document.querySelectorAll('.chart-type-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.chart.type = btn.dataset.chart;
+          renderMainFreqTableAndChart();
+          scheduleFirestoreSync();
+        });
+      });
+      document.querySelectorAll('.color-swatch').forEach(sw => {
+        sw.addEventListener('click', () => {
+          state.chart.color = sw.dataset.color;
+          renderMainFreqTableAndChart();
+          scheduleFirestoreSync();
+        });
+      });
+      document.getElementById('input-chart-title').addEventListener('input', (e) => {
+        state.chart.customTitle = e.target.value;
+        renderMainFreqTableAndChart();
+        scheduleFirestoreSync();
+      });
+      document.getElementById('chk-show-values').addEventListener('change', (e) => {
+        state.chart.showValues = e.target.checked;
+        renderMainFreqTableAndChart();
+        scheduleFirestoreSync();
+      });
+      document.getElementById('chk-show-grid').addEventListener('change', (e) => {
+        state.chart.showGrid = e.target.checked;
+        renderMainFreqTableAndChart();
+        scheduleFirestoreSync();
+      });
+      document.getElementById('chk-show-ref-lines').addEventListener('change', (e) => {
+        state.chart.showRefLines = e.target.checked;
+        renderMainFreqTableAndChart();
+        scheduleFirestoreSync();
+      });
+
+      // 대푯값(평균·중앙값·최빈값) 표시 체크박스 동기화
+      document.querySelectorAll('.rep-opt-chk').forEach(chk => {
+        chk.addEventListener('change', (e) => {
+          const key = chk.dataset.repOpt;
+          if (!state.repOptions) state.repOptions = { showMean: true, showMedian: true, showMode: true };
+          state.repOptions[key] = e.target.checked;
+          document.querySelectorAll(`.rep-opt-chk[data-rep-opt="${key}"]`).forEach(el => { el.checked = e.target.checked; });
+          updateRawSummaryAndMiniPreview();
+          if (activeTab === 'charts') renderMainFreqTableAndChart();
+          scheduleFirestoreSync();
+        });
+      });
+
+      // 원클릭 포스터에 자료 추가
+      document.getElementById('btn-add-rep-card-to-poster').addEventListener('click', () => {
+        const stats = computeStatsFor(state, state.activeColId);
+        const ro = state.repOptions || { showMean: true, showMedian: true, showMode: true };
+        state.poster.statBlocks.push({
+          id: uid('sb'),
+          type: 'summaryCard',
+          colId: state.activeColId,
+          caption: `${stats.dataName} 핵심 요약 & 대푯값`,
+          span: 'half',
+          cardOpts: { count: true, minMax: true, mean: !!ro.showMean, median: !!ro.showMedian, mode: !!ro.showMode }
+        });
+        scheduleFirestoreSync();
+        showToast(`[${stats.dataName} 대푯값 카드]가 포스터에 추가되었습니다!`, 'success');
+      });
+
+      document.getElementById('btn-add-table-to-poster').addEventListener('click', () => {
+        const stats = computeStatsFor(state, state.activeColId);
+        state.poster.statBlocks.push({
+          id: uid('sb'),
+          type: 'freqTable',
+          colId: state.activeColId,
+          caption: `${stats.dataName} 도수분포표`,
+          span: 'half'
+        });
+        scheduleFirestoreSync();
+        showToast(`[${stats.dataName} 도수분포표]가 포스터에 추가되었습니다!`, 'success');
+      });
+
+      document.getElementById('btn-add-chart-to-poster').addEventListener('click', () => {
+        const stats = computeStatsFor(state, state.activeColId);
+        const typeLabel = STAT_BLOCK_TYPES.find(t => t.id === state.chart.type)?.label || '그래프';
+        state.poster.statBlocks.push({
+          id: uid('sb'),
+          type: state.chart.type,
+          colId: state.activeColId,
+          caption: state.chart.customTitle.trim() || `${stats.dataName} ${typeLabel}`,
+          span: 'half',
+          showRefLines: !!state.chart.showRefLines
+        });
+        scheduleFirestoreSync();
+        showToast(`[${stats.dataName} ${typeLabel}]이 포스터에 추가되었습니다!`, 'success');
+      });
+
+      // TAB 3 포스터 설정
+      document.querySelectorAll('.theme-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.poster.theme = btn.dataset.theme;
+          renderLayoutPicker();
+          refreshMainPosterPreview();
+          scheduleFirestoreSync();
+        });
+      });
+
+      document.getElementById('poster-topic').addEventListener('input', (e) => { state.poster.topic = e.target.value; refreshMainPosterPreview(); scheduleFirestoreSync(); });
+      document.getElementById('poster-author').addEventListener('input', (e) => { state.poster.author = e.target.value; refreshMainPosterPreview(); scheduleFirestoreSync(); });
+      document.getElementById('poster-title').addEventListener('input', (e) => { state.poster.title = e.target.value; refreshMainPosterPreview(); scheduleFirestoreSync(); });
+
+      document.getElementById('btn-add-text-block').addEventListener('click', () => {
+        const num = (state.poster.textBlocks || []).length + 1;
+        state.poster.textBlocks.push({ id: uid('tb'), title: `${num}. 새 항목`, content: '여기에 내용을 입력하세요.' });
+        renderTextBlocksEditor();
+        refreshMainPosterPreview();
+        scheduleFirestoreSync();
+      });
+
+      document.getElementById('btn-add-stat-block').addEventListener('click', () => {
+        state.poster.statBlocks.push({
+          id: uid('sb'),
+          type: 'histogram',
+          colId: state.activeColId,
+          caption: '',
+          span: 'half',
+          showRefLines: false
+        });
+        renderStatBlocksEditor();
+        refreshMainPosterPreview();
+        scheduleFirestoreSync();
+      });
+
+      document.getElementById('btn-analysis-tips').addEventListener('click', () => {
+        document.getElementById('analysis-tips-box').classList.toggle('hidden');
+      });
+      document.querySelectorAll('.tip-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          const blocks = state.poster.textBlocks;
+          if (!blocks.length) {
+            blocks.push({ id: uid('tb'), title: '통계 분석', content: chip.textContent });
+          } else {
+            const target = blocks.find(b => b.title.includes('분석')) || blocks[blocks.length - 1];
+            target.content = target.content ? `${target.content}\n${chip.textContent}` : chip.textContent;
+          }
+          renderTextBlocksEditor();
+          refreshMainPosterPreview();
+          scheduleFirestoreSync();
+          showToast('분석 문장 틀이 입력 창에 추가되었습니다!', 'success');
+        });
+      });
+
+      // 포스터 줌 & PDF 다운로드
+      document.getElementById('btn-zoom-out').addEventListener('click', () => {
+        posterZoom = Math.max(0.35, (posterZoom === 'fit' ? 0.65 : posterZoom) - 0.1);
+        refreshMainPosterPreview();
+      });
+      document.getElementById('btn-zoom-in').addEventListener('click', () => {
+        posterZoom = Math.min(1.1, (posterZoom === 'fit' ? 0.65 : posterZoom) + 0.1);
+        refreshMainPosterPreview();
+      });
+      document.getElementById('btn-zoom-fit').addEventListener('click', () => {
+        posterZoom = 'fit';
+        refreshMainPosterPreview();
+      });
+      document.getElementById('btn-download-pdf').addEventListener('click', () => exportPosterToPDF(state));
+      document.getElementById('btn-download-pdf-inline').addEventListener('click', () => exportPosterToPDF(state));
+
+      // 교사용 갤러리 컨트롤
+      document.getElementById('btn-seed-demo-posters').addEventListener('click', seedDemoPosters);
+      document.getElementById('teacher-filter-class').addEventListener('change', renderTeacherGallery);
+      document.getElementById('teacher-search-input').addEventListener('input', renderTeacherGallery);
+
+      // 교사용 확대 모달 컨트롤
+      document.getElementById('tdm-close-btn').addEventListener('click', () => {
+        document.getElementById('teacher-detail-modal').classList.add('hidden');
+      });
+      document.querySelectorAll('.sticker-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          selectedModalSticker = btn.dataset.sticker;
+          document.querySelectorAll('.sticker-btn').forEach(b => {
+            const active = b.dataset.sticker === selectedModalSticker;
+            b.classList.toggle('border-violet-500', active);
+            b.classList.toggle('bg-violet-50', active);
+            b.classList.toggle('border-slate-200', !active);
+          });
+        });
+      });
+
+      document.getElementById('tdm-save-feedback').addEventListener('click', async () => {
+        const item = submittedPosters.find(x => x.id === activeModalPosterId);
+        if (!item) return;
+        const comment = document.getElementById('tdm-feedback-input').value.trim();
+        item.sticker = selectedModalSticker;
+        item.feedback = comment;
+        if (db) {
+          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'submitted_posters', item.id);
+          await setDoc(ref, { sticker: item.sticker, feedback: item.feedback }, { merge: true });
+        } else {
+          saveLocalGallery();
+          renderTeacherGallery();
+          checkStudentFeedbackBanner();
+        }
+        showToast('칭찬 피드백이 저장되었습니다!', 'success');
+      });
+
+      document.getElementById('tdm-download-pdf').addEventListener('click', () => {
+        const item = submittedPosters.find(x => x.id === activeModalPosterId);
+        if (item?.snapshot) exportPosterToPDF(item.snapshot, `${item.classCode}_${item.author}_${item.title}`);
+      });
+
+      document.getElementById('tdm-delete-btn').addEventListener('click', () => {
+        const item = submittedPosters.find(x => x.id === activeModalPosterId);
+        if (!item) return;
+        openConfirmModal('제출 포스터 삭제', `[${item.title}] 포스터를 갤러리에서 삭제할까요?`, async () => {
+          if (db) {
+            await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'submitted_posters', item.id));
+          } else {
+            submittedPosters = submittedPosters.filter(x => x.id !== item.id);
+            saveLocalGallery();
+            renderTeacherGallery();
+          }
+          document.getElementById('teacher-detail-modal').classList.add('hidden');
+          showToast('포스터가 삭제되었습니다.', 'info');
+        });
+      });
+
+      // 커스텀 확인 모달
+      document.getElementById('modal-cancel').addEventListener('click', () => {
+        document.getElementById('custom-modal').classList.add('hidden');
+      });
+      document.getElementById('modal-confirm').addEventListener('click', () => {
+        document.getElementById('custom-modal').classList.add('hidden');
+        if (typeof modalCallback === 'function') modalCallback();
+      });
+
+      // 리사이즈 대응
+      window.addEventListener('resize', () => {
+        if (activeTab === 'charts') renderMainFreqTableAndChart();
+        if (activeTab === 'poster') refreshMainPosterPreview();
+      });
+
+      // 로컬 탭 간 BroadcastChannel 실시간 동기화
+      if (localChannel) {
+        localChannel.onmessage = (ev) => {
+          const msg = ev.data;
+          if (!msg) return;
+          if (msg.type === 'room_update' && msg.roomCode === currentRoomCode && msg.payload?.updatedBy !== CLIENT_SESSION_ID) {
+            state = { ...state, ...msg.payload.state };
+            renderAll();
+          }
+          if (msg.type === 'gallery_update') {
+            loadLocalGallery();
+            if (isTeacherMode) renderTeacherGallery();
+            checkStudentFeedbackBanner();
+          }
+        };
+      }
+    }
+
+    async function initApp() {
+      bindEvents();
+      renderAll();
+
+      if (firebaseConfig) {
+        try {
+          const app = initializeApp(firebaseConfig);
+          const auth = getAuth(app);
+          if (initialAuthToken) await signInWithCustomToken(auth, initialAuthToken);
+          else await signInAnonymously(auth);
+          currentUserId = auth.currentUser?.uid || currentUserId;
+          db = getFirestore(app);
+
+          const galleryCol = collection(db, 'artifacts', appId, 'public', 'data', 'submitted_posters');
+          unsubscribeGallery = onSnapshot(galleryCol, (snap) => {
+            submittedPosters = snap.docs
+              .map(d => d.data())
+              .sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0));
+            if (isTeacherMode) renderTeacherGallery();
+            checkStudentFeedbackBanner();
+          });
+        } catch (err) {
+          console.warn('Firebase init fallback to local mode:', err);
+          db = null;
+          loadLocalGallery();
+        }
+      } else {
+        loadLocalGallery();
+      }
+
+      document.getElementById('user-id-pill').textContent = `ID: ${currentUserId.slice(0, 8)}`;
+      updateRoomBadgeUI();
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
